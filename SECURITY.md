@@ -489,6 +489,47 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
   - **Re-review trigger:** if `mcp` ever becomes a direct/runtime dependency, or an MCP
     server transport is added to the codebase.
 
+- **anyio runs a single `PathLike` command through the shell (GHSA-g36m-r6gw-cj73):**
+  Risk-accepted on 2026-11-21 (UTC) by maintainer decision, until anyio publishes a release
+  that fixes it. Per the advisory, `anyio.run_process()` and `anyio.open_process()` turn a
+  command given as one `os.PathLike` into a string and run it through the shell, so an
+  untrusted component of that path is command injection; a command given as an argument
+  sequence is executed directly.
+  - **Identifiers:** `GHSA-g36m-r6gw-cj73`, a repository advisory on `agronholm/anyio`
+    published 2026-11-19 (UTC), with no CVE id. On 2026-11-21 GitHub's global advisory
+    database returned 404 for it, and pip-audit's OSV and PyPI feeds reported nothing
+    against anyio 4.14.2, so neither Dependabot nor pip-audit reports it.
+  - **Scope:** anyio 4.14.2, inside the affected range `>=4.5.0,<=4.16.0`, pinned in
+    `requirements.txt`, `environments/requirements.lock`,
+    `environments/requirements-api.txt`, `environments/requirements-demo.txt` and
+    `environments/requirements-semgrep.txt`. No other tracked lock pins anyio.
+  - **Severity:** High (per the advisory, CVSS 3.1 7.5, `AV:N/AC:H/PR:L`). Not reachable in
+    SESTRAV as measured on 2026-11-21. No tracked Python file calls anyio: `git grep -n -E
+    'anyio|open_process|run_process' -- '*.py'` returns one line, a comment in
+    `tools/check_dismissal_justifications.py`. The five locks record six packages as
+    requiring anyio: fastapi, starlette, streamlit, httpx, mcp and sse-starlette. In their
+    wheels at the locked versions, the only calls to `open_process` or `run_process` are
+    three in mcp 1.30.0 (`mcp/client/stdio/__init__.py` and `mcp/os/win32/utilities.py`),
+    and each passes the argument list `[command, *args]`, not a single path. anyio's own
+    `to_process` worker start also passes a list.
+  - **Mitigation:** none is needed beyond that, since no code path in these locks passes a
+    single `PathLike` command. The fix is merged on anyio's default branch as
+    agronholm/anyio@71f5af9dbd ("Fixed path-like command being executed through the shell
+    (#1501)", 2026-11-19) and is in no release: 4.16.0, whose GitHub release is dated
+    2026-11-01, is the newest on PyPI on 2026-11-21 and is inside the affected range.
+  - **Suppression:** none. `environments/accepted_advisories.toml` gains no entry, because
+    an entry needs the id pip-audit's report will use, and none exists until a feed imports
+    the advisory. If one does before anyio ships a fix, pip-audit will report it against
+    `environments/requirements.lock`, and the fail-closed `tools/check_lockfile_advisories.py`
+    step will fail the `pip-audit` job until an entry naming that id and pointing back here
+    is added.
+  - **Re-review trigger:** weekly, by maintainer decision of 2026-11-21, first on 2026-11-28
+    (UTC): check anyio's releases for one after 4.16.0, then move every lock above to it and
+    retire this entry. Re-review at once if GitHub's advisory database or OSV imports the
+    advisory, if tracked code starts calling `anyio.run_process()` or
+    `anyio.open_process()`, or if a package these locks pin starts passing either one a
+    single `PathLike` command.
+
 - **Strict Warning Enforcement (`-W error` bypass) for PyTorch Ecosystem:**
   Risk-accepted. OpenSSF Silver requires strict compiler/linter warnings to be enabled and addressed.
   - **Scope:** `pytest` test collection and runtime.

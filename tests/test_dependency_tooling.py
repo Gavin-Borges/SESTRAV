@@ -324,6 +324,78 @@ def test_the_semgrep_lock_pins_pyjwt_at_or_above_its_advisory_floor():
     )
 
 
+# Four advisories that no feed carried when these floors were added (2026-11-21).
+# Each is a repository advisory published in the package's own GitHub repository;
+# GitHub's global advisory database, which Dependabot reads, returned 404 for each,
+# and pip-audit reported none of them on its OSV or its PyPI feed. Neither scanner
+# therefore fails a lock that pins an affected release, so these floors are checked
+# in EVERY lock tools/check_hash_pins.py treats as hash-pinned, not one named lock.
+#
+# GHSA-f56c-v883-vx8r (fastapi/fastapi) covers fastapi >=0.123.2,<0.163.2 and is
+# fixed in 0.163.2.
+FASTAPI_ADVISORY_FLOOR = "0.163.2"
+# GHSA-6m27-337c-jcgf (bw2/ConfigArgParse) covers configargparse >=0.10.0,<=1.7.5
+# and is fixed in 1.7.6.
+CONFIGARGPARSE_ADVISORY_FLOOR = "1.7.6"
+# GHSA-qpmf-fgh3-ff25 / CVE-2026-133429 covers pydantic >=2.13.0,<2.14.2 and
+# GHSA-3r8g-cqwr-jr29 / CVE-2026-133424 covers pydantic >=2.0,<2.14.2
+# (pydantic/pydantic); both are fixed in 2.14.2.
+PYDANTIC_ADVISORY_FLOOR = "2.14.2"
+
+
+def _pins_below_floor(
+    package: str, floor: str, lock_texts: dict[str, str]
+) -> tuple[list[str], list[str]]:
+    """(locks pinning `package`, `lock: version` for each pin below `floor`).
+
+    Takes lock contents rather than paths, so the same check can be run against
+    another revision's locks (`git show <rev>:<lock>`) to show that it fails there.
+    """
+    from packaging.requirements import Requirement
+    from packaging.version import Version
+
+    pinned_in: list[str] = []
+    below: list[str] = []
+    for lock, text in sorted(lock_texts.items()):
+        for pin_line in text.splitlines():
+            if pin_line.startswith((" ", "#")) or "==" not in pin_line:
+                continue
+            name, rest = pin_line.split("==", 1)
+            if Requirement(name).name.lower() != package:
+                continue
+            version = rest.split()[0]
+            pinned_in.append(lock)
+            if Version(version) < Version(floor):
+                below.append(f"{lock}: {package}=={version}")
+    return pinned_in, below
+
+
+@pytest.mark.parametrize(
+    ("package", "floor"),
+    [
+        pytest.param("fastapi", FASTAPI_ADVISORY_FLOOR, id="fastapi-GHSA-f56c-v883-vx8r"),
+        pytest.param(
+            "configargparse", CONFIGARGPARSE_ADVISORY_FLOOR, id="configargparse-GHSA-6m27-337c-jcgf"
+        ),
+        pytest.param(
+            "pydantic",
+            PYDANTIC_ADVISORY_FLOOR,
+            id="pydantic-GHSA-qpmf-fgh3-ff25-GHSA-3r8g-cqwr-jr29",
+        ),
+    ],
+)
+def test_every_hash_pinned_lock_pins_a_feed_invisible_advisory_fix(package, floor):
+    root = pathlib.Path(update_dependencies.REPO_ROOT).resolve()
+    locks = check_hash_pins.resolve_targets(list(check_hash_pins.DEFAULT_TARGETS))
+    lock_texts = {
+        path.resolve().relative_to(root).as_posix(): path.read_text(encoding="utf-8")
+        for path in locks
+    }
+    pinned_in, below = _pins_below_floor(package, floor, lock_texts)
+    assert pinned_in, f"no hash-pinned lock pins {package}; this floor checked nothing"
+    assert not below, f"pinned below the {package} advisory fix {floor}: {below}"
+
+
 _PIP_INSTALL = re.compile(r"\bpip(?:3(?:\.\d+)?)?\s+install\b")
 _NO_DEPS = re.compile(r"(?:^|\s)--no-deps(?:\s|$)")
 _COMMAND_SEPARATOR = re.compile(r"&&|\|\||;|\|")
@@ -433,9 +505,9 @@ def test_the_only_override_files_are_the_permitted_ones():
     # Guards the other half of each retirement: the root overrides.txt must not
     # return, and no override file may exist beyond the ones OVERRIDDEN_SPECS
     # names. environments/semgrep-overrides.txt was retired once (pyjwt) and
-    # reinstated for mcp and OpenTelemetry; when both of its exit conditions
-    # are met, remove its OVERRIDDEN_SPECS entry and this test requires the
-    # file to go too.
+    # reinstated for mcp and OpenTelemetry, then given wcmatch; when all three of
+    # its exit conditions (mcp, OpenTelemetry, wcmatch) are met, remove its
+    # OVERRIDDEN_SPECS entry and this test requires the file to go too.
     root = pathlib.Path(update_dependencies.REPO_ROOT)
     assert not (root / "overrides.txt").exists()
     present = {

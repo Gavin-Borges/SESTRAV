@@ -43,6 +43,10 @@
 # so no feed this repo reads reports them: wcmatch GHSA-84v8-qmgq-9g88
 # (<= 10.2.1) and bracex GHSA-88pj-cgpg-492r, GHSA-q3p5-v4g2-85hm and
 # GHSA-f5rx-pv38-28f9 (<= 2.6).
+# wcmatch 11.2 and bracex 3.2.4 both declare `Requires-Python: >=3.11` (wheel
+# METADATA, read 2026-11-21; wcmatch 11.1 declares >=3.10, so 11.2 drops 3.10),
+# and both semgrep jobs in .github/workflows/security.yml set up Python 3.11, the
+# version this lock is compiled for, so the lock has no interpreter slack.
 #
 # NOT EXPLOITABLE AS USED - every advisory above. Read in semgrep 1.179.0's
 # installed source; the lock is fixed because patched releases exist, not because
