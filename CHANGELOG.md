@@ -17,6 +17,53 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **filelock moves from 4.2.4 to 4.3.0, platformdirs to 4.14.8 and websockets from 16.1.1
+  to 17.4 in every lock that pins each, and `pyproject.toml` excludes torch 2.14.x,
+  closing repository advisories that no feed reports.** Four filelock advisories cover
+  4.2.4: GHSA-jcf5-mpj4-xfg8 (medium), GHSA-69rv-9gxw-r2jh and GHSA-gvhc-qmqx-22pq (low),
+  which affect `>=4.2.1,<=4.2.12` and list 4.3.0 as the fix, and GHSA-386w-3w6q-9c53
+  (low), which affects `>=3.13.2,<=4.2.11` and lists 4.2.12. Six low platformdirs
+  advisories, GHSA-5pjc-393q-rwmf, GHSA-rjcv-6975-fwqp, GHSA-2gh9-8m4r-2xwh,
+  GHSA-jmm4-8x35-q6fq, GHSA-mmf6-974m-4f43 and GHSA-9w45-w2cj-r5hx, affect releases before
+  4.14.0, which covers every platformdirs pin at this change (4.9.6, 4.10.0, 4.11.1 and
+  4.11.3). websockets GHSA-6m5v-9gmr-5665 (medium) affects `<17.4` and lists 17.4 as the
+  fix. A further 27 filelock advisories (4 medium, 23 low) name only 4.2.12 and list 4.3.0
+  as the fix, and 10 platformdirs advisories (6 medium, 4 low) name only 4.14.7 and list
+  4.14.8; each names the release this change moves to as patched. On 2026-11-22 GitHub's
+  global advisory database returned 404 for all 48, and pip-audit 2.10.1 reported none of
+  the eleven that cover the previous pins on either its OSV or its PyPI service (a tornado
+  6.6 control fired on both), so neither Dependabot nor the `pip-audit` job flagged them.
+  filelock moves in `requirements.txt`, `environments/requirements.lock`,
+  `environments/requirements-api.txt`, `environments/requirements-demo.txt` and
+  `environments/requirements-pip-audit.txt`, the five tracked locks that pin it; torch
+  pulls it in, and in the pip-audit lock cachecontrol's `filecache` extra does. platformdirs moves from 4.11.3 in
+  `environments/requirements.lock` and 4.9.6 in `environments/requirements-ci.txt` (via
+  jupyter-core and snakemake), from 4.10.0 in `environments/requirements-pip-audit.txt`
+  (via pip-audit), and from 4.11.1 in `environments/requirements-ci-render.txt`, which is
+  maintained by hand; the new block keeps both the wheel and the sdist hash, as the
+  previous one did, rather than the wheel-only hash its header's recipe yields, and both
+  equal PyPI's published sha256. websockets moves in
+  `environments/requirements-demo.txt`, the only lock that pins it, where streamlit pulls
+  it in; streamlit 1.66.1 declares `websockets<18,>=12.0.0`, so streamlit does not move.
+  `environments/requirements-lock.in` and `environments/requirements-pip-audit.in` gain
+  `filelock>=4.3.0` and `platformdirs>=4.14.8`, and `tools/update_dependencies.py
+  --target filelock`, `--target platformdirs` and `--target websockets` recompiled the
+  locks; no other pin moves in any lock. The same recompile rewrites
+  `environments/requirements-pip-audit.txt` through drift unrelated to this change
+  (`cachecontrol[filecache]==0.14.4` is written as `cachecontrol==0.14.4`, the `-r`
+  annotations name the input by its repository path, and the footer listing the excluded
+  pip returns); this time the tool's output is kept as written. torch GHSA-v32g-mr63-3j83
+  (high; `torch.load` with `weights_only=True` can read arbitrary files) affects
+  `>=2.14.0` and lists 2.15.0 as the fix; its package fields are empty strings, so no
+  name-matching audit sees it, and the global database returned 404 for it as well. The
+  locks pin torch 2.13.0, outside that range, and the `pyproject.toml` requirement becomes
+  `torch>=2.13.0,!=2.14.*`, so a resolve from the package metadata cannot select 2.14.x.
+  `tests/test_workflow_coinstall_pin_divergence.py` drops platformdirs from `ci.yml:test`
+  and `security.yml:pip-audit` in `KNOWN_DIVERGENCES`, since every lock those jobs install
+  that pins platformdirs now pins 4.14.8, and its docstring now counts nine diverging
+  packages in five of nine co-install groups. `docs/sbom.json` and
+  `docs/DEPENDENCY_LICENSES.md`, which list filelock 4.2.4 and platformdirs 4.11.3 at this
+  change, follow in a second commit, from the CI `python-sbom` artifact.
 - **fastapi moves from 0.143.2 to 0.163.2, configargparse from 1.7.5 to 1.10.2 and
   pydantic to 2.14.4 in every lock that pins each, closing fastapi GHSA-f56c-v883-vx8r
   (high), configargparse GHSA-6m27-337c-jcgf (high), and pydantic GHSA-qpmf-fgh3-ff25 /

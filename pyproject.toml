@@ -45,7 +45,11 @@ dependencies = [
     # `pip install -e .` or a downstream consumer from resolving a vulnerable
     # torch. SESTRAV does not call torch.jit.script, so this is defence in depth
     # rather than an exploitable-path fix. See SECURITY.md.
-    "torch>=2.13.0",
+    # 2.14.* is excluded for GHSA-v32g-mr63-3j83 (high; torch.load with
+    # weights_only=True can read arbitrary files), which affects >=2.14.0 and lists
+    # 2.15.0 as the fix. It is a repository advisory with empty package fields, so
+    # no name-matching audit sees it. The locks pin 2.13.0, outside that range.
+    "torch>=2.13.0,!=2.14.*",
     # Six floors raised together by maintainer decision on 2026-10-11: numpy and
     # pandas here, and scikit-learn, mhcflurry, scipy and matplotlib below, each with
     # its reason. numpy 2.0.0: four packaged modules reach numpy._core.multiarray.scalar

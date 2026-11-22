@@ -12,3 +12,10 @@ pip-audit==2.10.1
 # failure). It affects < 1.2.3 and lists 1.2.3 as the fix. Pulled in by
 # cachecontrol, which pip-audit uses for its HTTP cache.
 msgpack>=1.2.4
+# filelock: the advisories named in environments/requirements-lock.in, fixed in
+# 4.3.0. Pulled in by cachecontrol's filecache extra, which pip-audit uses for
+# its HTTP cache.
+filelock>=4.3.0
+# platformdirs: the advisories named in environments/requirements-lock.in,
+# fixed in 4.14.8. Pulled in by pip-audit.
+platformdirs>=4.14.8
