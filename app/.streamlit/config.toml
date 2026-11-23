@@ -1,0 +1,31 @@
+# Streamlit config for the demo (app/demo.py).
+#
+# Why this file exists: with server.address unset, streamlit 1.66.1 (the pin in
+# environments/requirements-demo.txt) binds the dual-stack wildcard "::", or
+# 0.0.0.0 where IPv6 is unavailable, and either accepts connections on every
+# interface. Streamlit reads config.toml from ~/.streamlit/, then from the
+# working directory's .streamlit/, then from the .streamlit/ folder beside the
+# main script, and a later file's values win. This file is that last one, so it
+# applies to `streamlit run app/demo.py` from any working directory.
+# Command-line flags and STREAMLIT_* environment variables override it.
+# Dockerfile.demo copies app/, so the demo image carries this file, but its CMD
+# flags set server.address, server.headless and browser.gatherUsageStats, which
+# outrank it; of the values below only client.showErrorDetails changes there.
+# tests/test_streamlit_config_binds_loopback.py pins the four values below.
+
+[server]
+address = "127.0.0.1"
+# false: skip the terminal prompt for an email address that streamlit shows
+# when server.headless is false (its default except on a Linux or BSD host with
+# no display) and ~/.streamlit/credentials.toml does not exist. An address
+# typed at that prompt is sent to streamlit's metrics endpoint.
+showEmailPrompt = false
+
+[client]
+# "none": for an uncaught exception the browser shows a generic message and
+# the exception type, message and traceback go to the console only. It does
+# not govern messages the demo itself passes to st.error or st.warning.
+showErrorDetails = "none"
+
+[browser]
+gatherUsageStats = false

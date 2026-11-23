@@ -4,6 +4,12 @@ SESTRAV 2.0 - Streamlit Interactive Demo
 Run locally:
     streamlit run app/demo.py
 
+Streamlit reads app/.streamlit/config.toml, beside this script, whatever the
+working directory, and that file keeps the server on 127.0.0.1. With no
+address set anywhere, streamlit 1.66.1 (the demo lock's pin) binds every
+interface. A --server.address flag or STREAMLIT_SERVER_ADDRESS overrides the
+file.
+
 This interface targets single-peptide exploration.  Batch scoring is reserved
 for the FastAPI /score endpoint and the CLI pipeline.
 
