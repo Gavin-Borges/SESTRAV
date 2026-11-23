@@ -1,0 +1,273 @@
+# Upstream GitHub repository of each package the tracked locks pin, for
+# tools/watch_upstream_advisories.py, which lists each repository's security advisories.
+#
+# Why a map at all: a project can publish an advisory in its own repository that GitHub's
+# global advisory database, which Dependabot alerts from, does not carry, and the way to see
+# such an advisory is to ask each upstream repository.
+#
+# [repos]     package = "owner/repo". Every entry was read from that package's own metadata,
+#             its Home-page or a Project-URL (the label is in the trailing comment), taken
+#             from installed distributions and from wheel METADATA read as text, on
+#             2026-11-21. Add a package the same way: read its METADATA. Never add an entry
+#             from memory, a search result or a similar-looking name. Several packages may
+#             share one repository.
+# [unmapped]  package = "reason". Packages this watch cannot cover: an off-GitHub host,
+#             NVIDIA's bulletin-only publication, or no repository URL in the metadata. They
+#             are printed as UNCOVERED on every run, never as clean.
+#
+# A pinned package in neither table is printed as UNMAPPED by name and counted in the TOTAL
+# line; it does not fail the run, so a Dependabot bump that adds a package still runs. Put
+# it in one table, never both. Keys are PEP 503 names (lowercase; runs of "-", "_" and "."
+# become one "-"), the form the watch compares.
+#
+# Where a package's metadata names more than one GitHub repository, the entry names the
+# project's own and a comment above it names the rest, which are not queried: an
+# organisation's community-health repository (aio-libs/.github, linked as "Code of
+# Conduct"), the upstream Rust crate (orium/rpds), a discussion link (python/typing,
+# "Q & A") and a sibling project's issue tracker (mypyc/mypyc). An advisory those list for
+# the package would be missed; move the entry if one ever does.
+
+[repos]
+aiohappyeyeballs = "aio-libs/aiohappyeyeballs"  # Project-URL Bug Tracker
+aiohttp = "aio-libs/aiohttp"  # Project-URL Homepage
+aiosignal = "aio-libs/aiosignal"  # Home-page
+altair = "vega/altair"  # Project-URL Source
+annotated-doc = "fastapi/annotated-doc"  # Project-URL Homepage
+annotated-types = "annotated-types/annotated-types"  # Project-URL Homepage
+anyio = "agronholm/anyio"  # Project-URL Source code
+appdirs = "ActiveState/appdirs"  # Home-page
+argparse-dataclass = "mivade/argparse_dataclass"  # Home-page
+ast-serialize = "mypyc/ast_serialize"  # Project-URL Homepage
+asttokens = "gristlabs/asttokens"  # Home-page
+attrs = "python-attrs/attrs"  # Project-URL GitHub
+bandit = "PyCQA/bandit"  # Project-URL Release Notes
+biopython = "biopython/biopython"  # Project-URL Source
+boltons = "mahmoud/boltons"  # Home-page
+boolean-py = "bastikr/boolean.py"  # Home-page
+bracex = "facelessuser/bracex"  # Project-URL Homepage
+build = "pypa/build"  # Project-URL issues
+cachecontrol = "psf/cachecontrol"  # Project-URL Issues
+certifi = "certifi/python-certifi"  # Home-page
+cffi = "python-cffi/cffi"  # Project-URL Download
+charset-normalizer = "jawah/charset_normalizer"  # Project-URL Changelog
+click = "pallets/click"  # Project-URL Source
+click-option-group = "click-contrib/click-option-group"  # Project-URL Homepage
+cloudpickle = "cloudpipe/cloudpickle"  # Home-page
+colorama = "tartley/colorama"  # Project-URL Homepage
+comm = "ipython/comm"  # Project-URL Homepage
+configargparse = "bw2/ConfigArgParse"  # Home-page
+connection-pool = "zhouyl/ConnectionPool"  # Home-page
+contourpy = "contourpy/contourpy"  # Project-URL Homepage
+coverage = "coveragepy/coveragepy"  # Home-page
+cryptography = "pyca/cryptography"  # Project-URL homepage
+cuda-bindings = "NVIDIA/cuda-python"  # Project-URL Repository
+cuda-pathfinder = "NVIDIA/cuda-python"  # Project-URL Repository
+cycler = "matplotlib/cycler"  # Project-URL repository
+cyclonedx-python-lib = "CycloneDX/cyclonedx-python-lib"  # Project-URL Bug Tracker
+debugpy = "microsoft/debugpy"  # Project-URL Source
+defusedxml = "tiran/defusedxml"  # Home-page
+dpath = "dpath-maintainers/dpath-python"  # Home-page
+exceptiongroup = "agronholm/exceptiongroup"  # Project-URL Changelog
+executing = "alexmojaki/executing"  # Home-page
+face = "mahmoud/face"  # Project-URL Homepage
+fastapi = "fastapi/fastapi"  # Project-URL Homepage
+fastjsonschema = "horejsek/python-fastjsonschema"  # Home-page
+filelock = "tox-dev/py-filelock"  # Project-URL Homepage
+fonttools = "fonttools/fonttools"  # Home-page
+# frozenlist: metadata also declares aio-libs/.github (Project-URL Code of Conduct) - not queried, see the header
+frozenlist = "aio-libs/frozenlist"  # Home-page
+fsspec = "fsspec/filesystem_spec"  # Project-URL Homepage
+gitdb = "gitpython-developers/gitdb"  # Home-page
+gitpython = "gitpython-developers/GitPython"  # Home-page
+glom = "mahmoud/glom"  # Home-page
+googleapis-common-protos = "googleapis/google-cloud-python"  # Project-URL Repository
+greenlet = "python-greenlet/greenlet"  # Project-URL Repository
+h11 = "python-hyper/h11"  # Home-page
+httpcore = "encode/httpcore"  # Project-URL Source
+httpx = "encode/httpx"  # Project-URL Changelog
+httpx-sse = "florimondmanca/httpx-sse"  # Project-URL Homepage
+hypothesis = "HypothesisWorks/hypothesis"  # Project-URL issues
+idna = "kjd/idna"  # Project-URL Changelog
+immutables = "MagicStack/immutables"  # Project-URL github
+iniconfig = "pytest-dev/iniconfig"  # Project-URL Homepage
+ipykernel = "ipython/ipykernel"  # Project-URL Source
+ipython = "ipython/ipython"  # Project-URL Source
+ipython-pygments-lexers = "ipython/ipython-pygments-lexers"  # Project-URL Source
+itsdangerous = "pallets/itsdangerous"  # Project-URL Source
+jedi = "davidhalter/jedi"  # Home-page
+jinja2 = "pallets/jinja"  # Project-URL Source
+joblib = "joblib/joblib"  # Project-URL Source
+jsonschema = "python-jsonschema/jsonschema"  # Project-URL Homepage
+jsonschema-specifications = "python-jsonschema/jsonschema-specifications"  # Project-URL Homepage
+jupyter-client = "jupyter/jupyter_client"  # Project-URL Source
+jupyter-core = "jupyter/jupyter_core"  # Project-URL Source
+kiwisolver = "nucleic/kiwi"  # Project-URL homepage
+# librt: metadata also declares mypyc/mypyc (Project-URL Issues) - not queried, see the header
+librt = "mypyc/librt"  # Project-URL Homepage
+license-expression = "aboutcode-org/license-expression"  # Home-page
+llvmlite = "numba/llvmlite"  # Project-URL Source
+markdown-it-py = "executablebooks/markdown-it-py"  # Project-URL Homepage
+markupsafe = "pallets/markupsafe"  # Project-URL Source
+matplotlib = "matplotlib/matplotlib"  # Project-URL Source Code
+matplotlib-inline = "ipython/matplotlib-inline"  # Project-URL Homepage
+mcp = "modelcontextprotocol/python-sdk"  # Project-URL Repository
+mdurl = "executablebooks/mdurl"  # Project-URL Homepage
+mhcflurry = "openvax/mhcflurry"  # Home-page
+mhcgnomes = "pirl-unc/mhcgnomes"  # Project-URL Homepage
+mpmath = "fredrik-johansson/mpmath"  # Project-URL Source
+msgpack = "msgpack/msgpack-python"  # Project-URL Repository
+# multidict: metadata also declares aio-libs/.github (Project-URL Code of Conduct) - not queried, see the header
+multidict = "aio-libs/multidict"  # Home-page
+mypy = "python/mypy"  # Project-URL Repository
+mypy-extensions = "python/mypy_extensions"  # Project-URL Homepage
+narwhals = "narwhals-dev/narwhals"  # Project-URL Homepage
+nbclient = "jupyter/nbclient"  # Project-URL Source
+nbformat = "jupyter/nbformat"  # Project-URL Changelog
+nest-asyncio = "erdewit/nest_asyncio"  # Home-page
+networkx = "networkx/networkx"  # Project-URL Bug Tracker
+numpy = "numpy/numpy"  # Project-URL source
+opentelemetry-api = "open-telemetry/opentelemetry-python"  # Project-URL Homepage
+opentelemetry-exporter-http-transport = "open-telemetry/opentelemetry-python"  # Project-URL Homepage
+opentelemetry-exporter-otlp-common = "open-telemetry/opentelemetry-python"  # Project-URL Homepage
+opentelemetry-exporter-otlp-proto-common = "open-telemetry/opentelemetry-python"  # Project-URL Homepage
+opentelemetry-exporter-otlp-proto-http = "open-telemetry/opentelemetry-python"  # Project-URL Homepage
+opentelemetry-instrumentation = "open-telemetry/opentelemetry-python-contrib"  # Project-URL Homepage
+opentelemetry-instrumentation-requests = "open-telemetry/opentelemetry-python-contrib"  # Project-URL Homepage
+opentelemetry-instrumentation-threading = "open-telemetry/opentelemetry-python-contrib"  # Project-URL Homepage
+opentelemetry-proto = "open-telemetry/opentelemetry-python"  # Project-URL Homepage
+opentelemetry-sdk = "open-telemetry/opentelemetry-python"  # Project-URL Homepage
+opentelemetry-semantic-conventions = "open-telemetry/opentelemetry-python"  # Project-URL Homepage
+opentelemetry-util-http = "open-telemetry/opentelemetry-python-contrib"  # Project-URL Homepage
+packageurl-python = "package-url/packageurl-python"  # Home-page
+packaging = "pypa/packaging"  # Project-URL Source
+pandas = "pandas-dev/pandas"  # Project-URL repository
+parso = "davidhalter/parso"  # Home-page
+pathspec = "cpburnz/python-pathspec"  # Project-URL Issue Tracker
+peewee = "coleifer/peewee"  # Project-URL Repository
+pexpect = "pexpect/pexpect"  # Project-URL Bug Tracker
+pillow = "python-pillow/Pillow"  # Project-URL Changelog
+pip = "pypa/pip"  # Project-URL Source
+pip-api = "di/pip-api"  # Home-page
+pip-audit = "pypa/pip-audit"  # Project-URL Issues
+pip-licenses = "raimon49/pip-licenses"  # Project-URL homepage
+pip-requirements-parser = "nexB/pip-requirements-parser"  # Home-page
+platformdirs = "tox-dev/platformdirs"  # Project-URL Homepage
+prettytable = "prettytable/prettytable"  # Project-URL Changelog
+prompt-toolkit = "prompt-toolkit/python-prompt-toolkit"  # Project-URL Homepage
+# propcache: metadata also declares aio-libs/.github (Project-URL Code of Conduct) - not queried, see the header
+propcache = "aio-libs/propcache"  # Home-page
+psutil = "giampaolo/psutil"  # Home-page
+ptyprocess = "pexpect/ptyprocess"  # Home-page
+pulp = "coin-or/pulp"  # Project-URL source
+pure-eval = "alexmojaki/pure_eval"  # Home-page
+py-serializable = "madpah/serializable"  # Project-URL Bug Tracker
+pyahocorasick = "WojciechMula/pyahocorasick"  # Home-page
+pyarrow = "apache/arrow"  # Project-URL Repository
+pycparser = "eliben/pycparser"  # Project-URL Homepage
+pydantic = "pydantic/pydantic"  # Project-URL Homepage
+pydantic-core = "pydantic/pydantic"  # Home-page
+pydantic-settings = "pydantic/pydantic-settings"  # Project-URL Homepage
+pydeck = "visgl/deck.gl"  # Home-page
+pygments = "pygments/pygments"  # Project-URL Source
+pyjwt = "jpadilla/pyjwt"  # Project-URL Homepage
+pyparsing = "pyparsing/pyparsing"  # Project-URL Homepage
+pyproject-hooks = "pypa/pyproject-hooks"  # Project-URL Source
+pytest = "pytest-dev/pytest"  # Project-URL Source
+pytest-cov = "pytest-dev/pytest-cov"  # Project-URL Sources
+pytest-xdist = "pytest-dev/pytest-xdist"  # Project-URL Homepage
+python-dateutil = "dateutil/dateutil"  # Home-page
+python-dotenv = "theskumar/python-dotenv"  # Project-URL Source
+python-multipart = "Kludex/python-multipart"  # Project-URL Homepage
+pyyaml = "yaml/pyyaml"  # Project-URL Bug Tracker
+pyzmq = "zeromq/pyzmq"  # Project-URL Source
+referencing = "python-jsonschema/referencing"  # Project-URL Homepage
+requests = "psf/requests"  # Project-URL Source
+rich = "Textualize/rich"  # Project-URL Homepage
+# rpds-py: metadata also declares orium/rpds (Project-URL Upstream) - not queried, see the header
+rpds-py = "crate-py/rpds"  # Project-URL Homepage
+ruff = "astral-sh/ruff"  # Project-URL Changelog
+scikit-learn = "scikit-learn/scikit-learn"  # Project-URL source
+scipy = "scipy/scipy"  # Project-URL source
+semantic-version = "rbarrois/python-semanticversion"  # Home-page
+semgrep = "semgrep/semgrep"  # Project-URL Repository
+setuptools = "pypa/setuptools"  # Project-URL Source
+shap = "shap/shap"  # Project-URL Repository
+six = "benjaminp/six"  # Home-page
+slicer = "interpretml/slicer"  # Home-page
+smart-open = "piskvorky/smart_open"  # Project-URL Repository
+smmap = "gitpython-developers/smmap"  # Home-page
+snakemake = "snakemake/snakemake"  # Project-URL Source
+snakemake-interface-storage-plugins = "snakemake/snakemake-interface-storage-plugins"  # Project-URL Homepage
+sqlalchemy = "sqlalchemy/sqlalchemy"  # Project-URL Issue Tracker
+sqlmodel = "fastapi/sqlmodel"  # Project-URL Homepage
+sse-starlette = "sysid/sse-starlette"  # Project-URL Homepage
+stack-data = "alexmojaki/stack_data"  # Home-page
+starlette = "Kludex/starlette"  # Project-URL Homepage
+streamlit = "streamlit/streamlit"  # Project-URL Source Code
+sympy = "sympy/sympy"  # Project-URL Source
+tabulate = "astanin/python-tabulate"  # Project-URL Homepage
+tenacity = "jd/tenacity"  # Home-page
+threadpoolctl = "joblib/threadpoolctl"  # Home-page
+throttler = "uburuntu/throttler"  # Project-URL Homepage
+tomli = "hukkin/tomli"  # Project-URL Homepage
+tomli-w = "hukkin/tomli-w"  # Project-URL Changelog
+torch = "pytorch/pytorch"  # Project-URL Repository
+torch-geometric = "pyg-team/pytorch_geometric"  # Project-URL changelog
+tornado = "tornadoweb/tornado"  # Project-URL Source
+tqdm = "tqdm/tqdm"  # Project-URL repository
+traitlets = "ipython/traitlets"  # Project-URL Homepage
+triton = "triton-lang/triton"  # Home-page
+# typing-extensions: metadata also declares python/typing (Project-URL Q & A) - not queried, see the header
+typing-extensions = "python/typing_extensions"  # Project-URL Bug Tracker
+typing-inspection = "pydantic/typing-inspection"  # Project-URL Homepage
+urllib3 = "urllib3/urllib3"  # Project-URL Changelog
+uvicorn = "Kludex/uvicorn"  # Project-URL Source
+watchdog = "gorakhargosh/watchdog"  # Home-page
+wcmatch = "facelessuser/wcmatch"  # Project-URL Homepage
+wcwidth = "jquast/wcwidth"  # Project-URL Homepage
+websockets = "python-websockets/websockets"  # Project-URL Homepage
+wheel = "pypa/wheel"  # Project-URL Issue Tracker
+wrapt = "GrahamDumpleton/wrapt"  # Home-page
+xgboost = "dmlc/xgboost"  # Project-URL repository
+xxhash = "ifduyue/python-xxhash"  # Home-page
+# yarl: metadata also declares aio-libs/.github (Project-URL Code of Conduct) - not queried, see the header
+yarl = "aio-libs/yarl"  # Home-page
+yte = "yte-template-engine/yte"  # Project-URL homepage
+
+[unmapped]
+conda-inject = "no GitHub repository URL in package metadata (no URL at all); not guessed, not clean"
+cuda-toolkit = "NVIDIA: metadata names only developer.nvidia.com, docs.nvidia.com; NVIDIA publishes security bulletins, which this watch does not read; not clean"
+decorator = "no GitHub repository URL in package metadata (no URL at all); not guessed, not clean"
+docutils = "off-GitHub host (SourceForge): metadata names docutils.sourceforge.io, pypi.org, sourceforge.net; this watch cannot list its advisories; not clean"
+et-xmlfile = "off-GitHub host (Heptapod): metadata names foss.heptapod.net, openpyxl.pages.heptapod.net; this watch cannot list its advisories; not clean"
+execnet = "no GitHub repository URL in package metadata (URLs name only execnet.readthedocs.io); not guessed, not clean"
+humanfriendly = "no GitHub repository URL in package metadata (URLs name only humanfriendly.readthedocs.io); not guessed, not clean"
+numba = "no GitHub repository URL in package metadata (URLs name only numba.pydata.org); not guessed, not clean"
+nvidia-cublas = "NVIDIA: metadata names only developer.nvidia.com (PyPI JSON for the pinned version, read 2026-11-23; the seeding sweep did not read this wheel, over its 200 MB download cap); NVIDIA publishes security bulletins, which this watch does not read; not clean"
+nvidia-cuda-cupti = "NVIDIA: metadata names only developer.nvidia.com; NVIDIA publishes security bulletins, which this watch does not read; not clean"
+nvidia-cuda-nvrtc = "NVIDIA: metadata names only developer.nvidia.com; NVIDIA publishes security bulletins, which this watch does not read; not clean"
+nvidia-cuda-runtime = "NVIDIA: metadata names only developer.nvidia.com; NVIDIA publishes security bulletins, which this watch does not read; not clean"
+nvidia-cudnn-cu13 = "NVIDIA: metadata names only developer.nvidia.com (PyPI JSON for the pinned version, read 2026-11-23; the seeding sweep did not read this wheel, over its 200 MB download cap); NVIDIA publishes security bulletins, which this watch does not read; not clean"
+nvidia-cufft = "NVIDIA: metadata names only developer.nvidia.com (PyPI JSON for the pinned version, read 2026-11-23; the seeding sweep did not read this wheel, over its 200 MB download cap); NVIDIA publishes security bulletins, which this watch does not read; not clean"
+nvidia-cufile = "NVIDIA: metadata names only developer.nvidia.com; NVIDIA publishes security bulletins, which this watch does not read; not clean"
+nvidia-curand = "NVIDIA: metadata names only developer.nvidia.com; NVIDIA publishes security bulletins, which this watch does not read; not clean"
+nvidia-cusolver = "NVIDIA: metadata names only developer.nvidia.com; NVIDIA publishes security bulletins, which this watch does not read; not clean"
+nvidia-cusparse = "NVIDIA: metadata names only developer.nvidia.com; NVIDIA publishes security bulletins, which this watch does not read; not clean"
+nvidia-cusparselt-cu13 = "NVIDIA: metadata names only developer.nvidia.com; NVIDIA publishes security bulletins, which this watch does not read; not clean"
+nvidia-nccl-cu12 = "NVIDIA: metadata names only developer.nvidia.com; NVIDIA publishes security bulletins, which this watch does not read; not clean"
+nvidia-nccl-cu13 = "NVIDIA: metadata names only developer.nvidia.com; NVIDIA publishes security bulletins, which this watch does not read; not clean"
+nvidia-nvjitlink = "NVIDIA: metadata names only developer.nvidia.com; NVIDIA publishes security bulletins, which this watch does not read; not clean"
+nvidia-nvshmem-cu13 = "NVIDIA: metadata names only developer.nvidia.com; NVIDIA publishes security bulletins, which this watch does not read; not clean"
+nvidia-nvtx = "NVIDIA: metadata names only developer.nvidia.com; NVIDIA publishes security bulletins, which this watch does not read; not clean"
+openpyxl = "off-GitHub host (Heptapod): metadata names foss.heptapod.net, openpyxl.readthedocs.io; this watch cannot list its advisories; not clean"
+pluggy = "no GitHub repository URL in package metadata (no URL at all); not guessed, not clean"
+protobuf = "no GitHub repository URL in package metadata (URLs name only developers.google.com); not guessed, not clean"
+ruamel-yaml = "off-GitHub host (SourceForge): metadata names sourceforge.net, yaml.dev; this watch cannot list its advisories; not clean"
+ruamel-yaml-clib = "off-GitHub host (SourceForge): metadata names sourceforge.net, yaml.dev; this watch cannot list its advisories; not clean"
+snakemake-interface-common = "no GitHub repository URL in package metadata (no URL at all); not guessed, not clean"
+snakemake-interface-executor-plugins = "no GitHub repository URL in package metadata (no URL at all); not guessed, not clean"
+snakemake-interface-logger-plugins = "no GitHub repository URL in package metadata (no URL at all); not guessed, not clean"
+snakemake-interface-report-plugins = "no GitHub repository URL in package metadata (no URL at all); not guessed, not clean"
+snakemake-interface-scheduler-plugins = "no GitHub repository URL in package metadata (no URL at all); not guessed, not clean"
+sortedcontainers = "no GitHub repository URL in package metadata (URLs name only www.grantjenks.com); not guessed, not clean"
+stevedore = "off-GitHub host (OpenDev): metadata names docs.openstack.org, opendev.org; this watch cannot list its advisories; not clean"

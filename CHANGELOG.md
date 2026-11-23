@@ -17,6 +17,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **A watch for the security advisories that projects publish in their own GitHub
+  repositories, which the advisory feeds can miss: `tools/watch_upstream_advisories.py`,
+  with tests, run by hand.** A repository advisory reaches GitHub's global advisory
+  database, which Dependabot alerts from, only once GitHub carries it there, and the
+  fastapi, configargparse and pydantic advisories in the entry that lifts fastapi to
+  0.163.2 were absent from that database and from pip-audit's OSV and PyPI reports when
+  they were found. The watch reads every lock `tools/audit_all_locks.py` audits, maps each
+  pinned package to the repository its own metadata names through the new
+  `environments/upstream_repos.toml` (198 packages mapped; 36 recorded, each with its
+  reason, as packages it cannot cover: an off-GitHub host, NVIDIA's bulletin-only
+  publication, or no repository URL in the metadata), lists with read-only `gh api` calls
+  the advisories of each repository the map assigns a pinned package to, and classifies
+  each pinned version as IN_RANGE, FIXED, UNDETERMINED or UNPARSABLE. A range that names a
+  single release other than the pin is UNDETERMINED, since upstream assessed that release
+  alone, unless the pin is above that release and the patched versions resolve it, which
+  makes the row FIXED. One patched version resolves every pin at or above it; a list of
+  several is read as one fix per release line, so a pin below its own line's fix stays
+  open and an older line's fix never clears it, and a list with a clause naming no version
+  resolves nothing. An UNDETERMINED row is never reported as clean, and neither is a range
+  the watch cannot parse or a repository whose listing failed; a pinned package in neither
+  table of the map is printed by name as UNMAPPED. An advisory entry with an empty package
+  name, the shape of pytorch/pytorch's GHSA-v32g-mr63-3j83, or with free text where the
+  name belongs, is matched by repository instead of being missed, and an entry whose
+  distribution name no lock pins, or that is filed under an ecosystem the watch does not
+  read, is printed and its advisory named in the verdict line. Exit 2 means the run could
+  not certify: a usage error, an output path that cannot be written, a lock that cannot be
+  read, a map or acceptance file that cannot be read or is malformed, no lock, no
+  repository to query, or a listing that failed. Exit 1 means an unaccepted in-range, an
+  undetermined or an unparsable row, and 0 means none of those; `--feed` asks the global
+  database about each in-range or undetermined advisory (404 is reported as HIDDEN),
+  `--offline` only enumerates, and entries in `environments/accepted_advisories.toml`
+  annotate a row as ACCEPTED. It runs in no workflow: whether it should is an open
+  maintainer decision. `tests/test_watch_upstream_advisories.py` exercises the matcher,
+  the range and patched-version rules and every fail-closed path on fixtures, without the
+  network.
 - **fastapi moves from 0.143.2 to 0.163.2, configargparse from 1.7.5 to 1.10.2 and
   pydantic to 2.14.4 in every lock that pins each, closing fastapi GHSA-f56c-v883-vx8r
   (high), configargparse GHSA-6m27-337c-jcgf (high), and pydantic GHSA-qpmf-fgh3-ff25 /
