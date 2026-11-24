@@ -83,14 +83,20 @@ Any other text is UNPARSABLE. A pin is inside a range when PEP 440 version ORDER
 SpecifierSet membership says so; either one is enough. Membership alone excludes
 pre-releases from `< X` and post-releases from `> X` (a rule for selecting releases, not
 for describing a defect), so 2.0rc1 is inside `< 2.0` by ordering; ordering alone puts a
-local version such as 2.0+cpu above 2.0, so it is inside `<= 2.0` by membership.
+local version such as 2.0+cpu above 2.0, so it is inside `<= 2.0` by membership. A
+post-release is also inside any range the release it is a post-release of is inside (PEP
+440: a post-release fixes errors that do not affect the distributed software), so
+2.9.0.post0 is inside `<= 2.9.0`, while 2.0.post1 stays outside `< 2.0`.
 
-- IN_RANGE      the pin satisfies the range, and no rule below resolves it.
-- FIXED         the pin does not satisfy the range (rule out-of-range); or the range has
+- IN_RANGE      the pin is inside the range, and no rule below resolves it (rule
+                post-release-in-range when it is inside only through its base release).
+- FIXED         the pin is not inside the range (rule out-of-range); or the range has
                 lower bounds only and the patched versions resolve the pin (rule
                 lower-bound-only-patched); or the range is one version `= X`, the pin is
                 above X and the patched versions resolve the pin (rule
-                single-version-pin-above-patched).
+                single-version-pin-above-patched); or the pin is a post-release that only
+                its base release puts inside the range, and the patched versions resolve
+                the pin (rule post-release-patched).
 - UNDETERMINED  the range is one version `= X` and the pin is below X (upstream assessed X
                 only, not older releases), or above X while the patched versions do not
                 resolve the pin. Never reported as clean.
@@ -114,9 +120,9 @@ forms `X`, `= X`, `== X` or `>= X` (a trailing `+` is ignored).
 - A list holding any clause that names no version resolves nothing, since the missing
   clause may be the pin's own line's fix or the newest one.
 A range holding any clause other than a lower bound (`>=`, `>`) is never overridden by a
-patched version, apart from the `= X` rule above. When one advisory has several entries
-for the same package, the strongest verdict wins, in the order IN_RANGE, UNDETERMINED,
-UNPARSABLE, FIXED.
+patched version, apart from the `= X` rule and the post-release rule above. When one
+advisory has several entries for the same package, the strongest verdict wins, in the
+order IN_RANGE, UNDETERMINED, UNPARSABLE, FIXED.
 
 FEED VISIBILITY (--feed)
 ------------------------
@@ -484,17 +490,47 @@ _ORDER: dict[str, Callable[[Version, Version], bool]] = {
 }
 
 
+def post_release_base(pin: Version) -> Version | None:
+    """The release ``pin`` is a post-release of, or None when it is not a post-release.
+
+    Only the post segment is removed, with a dev segment of that post-release (2.0.post1.dev1
+    is a snapshot of 2.0.post1). The epoch, a pre-release and a local label stay, so the
+    base of 2.0rc1.post1 is 2.0rc1, never 2.0.
+    """
+    if not pin.is_postrelease:
+        return None
+    text = ".".join(str(part) for part in pin.release)
+    if pin.epoch:
+        text = f"{pin.epoch}!{text}"
+    if pin.pre is not None:
+        text += f"{pin.pre[0]}{pin.pre[1]}"
+    if pin.local is not None:
+        text += f"+{pin.local}"
+    return Version(text)
+
+
+def _inside(pin: Version, clauses: Sequence[tuple[str, Version]], spec: SpecifierSet) -> bool:
+    """Whether ``pin`` itself is inside the range, by ordering OR membership."""
+    return all(_ORDER[op](pin, bound) for op, bound in clauses) or spec.contains(pin)
+
+
 def in_range(pin: Version, clauses: Sequence[tuple[str, Version]], spec: SpecifierSet) -> bool:
-    """Whether ``pin`` is inside the range: by PEP 440 version ORDERING, OR by membership.
+    """Whether ``pin`` is inside the range: by PEP 440 version ORDERING, OR by membership,
+    OR, for a post-release, because the release it is a post-release of is inside.
 
     Ordering alone: under PEP 440 a specifier `< 2.0` excludes 2.0rc1 and `> 2.5` excludes
     2.5.post1, which are pip's rules for SELECTING a release. An advisory range is about
     which releases carry the defect, and 2.0rc1 precedes the fixed 2.0, so ordering reads
     it as inside `< 2.0`. Membership alone: ordering puts a local version such as 2.0+cpu
-    above 2.0, while a specifier ignores the local label, so `<= 2.0` contains it. Either
-    one saying "inside" is enough: the union is the reading that cannot hide a pin.
+    above 2.0, while a specifier ignores the local label, so `<= 2.0` contains it. Base
+    release: ordering and membership both put 2.0.post1 above 2.0, so outside `<= 2.0`,
+    while PEP 440 defines a post-release as fixing errors that do not affect the
+    distributed software, so 2.0.post1 carries 2.0's code and is inside wherever 2.0 is
+    (post_release_base). Any one saying "inside" is enough: the union is the reading that
+    cannot hide a pin.
     """
-    return all(_ORDER[op](pin, bound) for op, bound in clauses) or spec.contains(pin)
+    base = post_release_base(pin)
+    return _inside(pin, clauses, spec) or (base is not None and _inside(base, clauses, spec))
 
 
 def _classify(
@@ -514,6 +550,10 @@ def _classify(
         return UNDETERMINED, "single-version-pin-above-unresolved", note
     if not in_range(pin, clauses, spec):
         return FIXED, "out-of-range", ""
+    if not _inside(pin, clauses, spec):  # inside only through its base release
+        if resolved:
+            return FIXED, "post-release-patched", note
+        return IN_RANGE, "post-release-in-range", note
     if all(op in (">=", ">") for op, _ in clauses):
         if resolved:
             return FIXED, "lower-bound-only-patched", note
