@@ -86,7 +86,11 @@ for describing a defect), so 2.0rc1 is inside `< 2.0` by ordering; ordering alon
 local version such as 2.0+cpu above 2.0, so it is inside `<= 2.0` by membership. A
 post-release is also inside any range the release it is a post-release of is inside (PEP
 440: a post-release fixes errors that do not affect the distributed software), so
-2.9.0.post0 is inside `<= 2.9.0`, while 2.0.post1 stays outside `< 2.0`.
+2.9.0.post0 is inside `<= 2.9.0`, while 2.0.post1 stays outside `< 2.0`. That does not
+apply where a clause the pin fails has its bound above that base release (`< 2.9.0.post1`
+against 2.9.0.post2): upstream distinguishes post-releases there, so the pin's own
+reading decides. A one-version `= X` range keeps its own rules below, so 2.0.post1
+against `= 2.0` is UNDETERMINED, not IN_RANGE.
 
 - IN_RANGE      the pin is inside the range, and no rule below resolves it (rule
                 post-release-in-range when it is inside only through its base release).
@@ -96,7 +100,10 @@ post-release is also inside any range the release it is a post-release of is ins
                 above X and the patched versions resolve the pin (rule
                 single-version-pin-above-patched); or the pin is a post-release that only
                 its base release puts inside the range, and the patched versions resolve
-                the pin (rule post-release-patched).
+                the pin (rule post-release-patched). In those last two, patched versions
+                that also resolve the pin's base release, which the range holds, resolve
+                nothing (each fix read without its local label): they contradict the
+                range at the base, and the post-release carries the base's code.
 - UNDETERMINED  the range is one version `= X` and the pin is below X (upstream assessed X
                 only, not older releases), or above X while the patched versions do not
                 resolve the pin. Never reported as clean.
@@ -146,8 +153,9 @@ range, patched, feed, upstream publication date, match, rule, and the entry's ow
 when it was REPO-MATCHED from free text), then UNPARSABLE rows, UNPINNED-NAME entries,
 NON-PYTHON entries, UNMAPPED packages, UNCOVERED packages (the [unmapped] table) and
 UNCHECKED repositories, then ONE `TOTAL:` line carrying every count, then a verdict line.
-A rule decided by a list of several patched versions says how, after a `;`. FIXED rows are
-counted, by rule, and listed only in the --json report.
+A rule decided by a list of several patched versions says how, after a `;`, and so does a
+rule whose patched versions resolved nothing because they resolve the base release too.
+FIXED rows are counted, by rule, and listed only in the --json report.
 
 EXIT CODES
 ----------
@@ -458,7 +466,8 @@ def classify(range_text: object, patched_text: object, version: str) -> tuple[st
     """(status, rule) for one pinned version against one vulnerability entry.
 
     The rule is `<name>`, then ` (interpreted: ...)` when the range was rewritten, then
-    `; patched: ...` when a list of several patched versions decided it.
+    `; patched: ...` when a list of several patched versions decided it, or when patched
+    versions resolved nothing because they resolve the pin's base release too.
     """
     try:
         clauses, spec, interpretation = parse_range(range_text)
@@ -528,9 +537,35 @@ def in_range(pin: Version, clauses: Sequence[tuple[str, Version]], spec: Specifi
     distributed software, so 2.0.post1 carries 2.0's code and is inside wherever 2.0 is
     (post_release_base). Any one saying "inside" is enough: the union is the reading that
     cannot hide a pin.
+
+    Except where the range draws its own line between the base and the pin: when a clause
+    the pin fails has its bound above the base (a post-release of it or a dev release of
+    one, as in `< 2.9.0.post1` against 2.9.0.post2, or `!= 2.0.post1` against 2.0.post1),
+    upstream distinguishes post-releases there, so the pin's own reading decides.
     """
+    if _inside(pin, clauses, spec):
+        return True
     base = post_release_base(pin)
-    return _inside(pin, clauses, spec) or (base is not None and _inside(base, clauses, spec))
+    if base is None:
+        return False
+    if any(base < bound and not _ORDER[op](pin, bound) for op, bound in clauses):
+        return False
+    return _inside(base, clauses, spec)
+
+
+def base_also_resolved(base: Version, patched: Sequence[Version], unusable: int) -> bool:
+    """Whether the patched versions resolve a post-release's base release ``base`` too.
+
+    Each fix is read without its local label, since 2.9.0+cpu is a local build of 2.9.0.
+    It decides a pin only in the `= X` rule and the post-release rule, and only where the
+    range holds the base, which then reads IN_RANGE whatever the list says. A list that
+    resolves the base contradicts the range there, and the post-release carries the
+    base's code, so the list cannot clear the post-release either.
+    """
+    return patched_resolves(base, [Version(fixed.public) for fixed in patched], unusable)[0]
+
+
+_THROUGH_BASE_NOTE = "patched: also resolves its base release {}, which the range holds"
 
 
 def _classify(
@@ -539,18 +574,28 @@ def _classify(
 ) -> tuple[str, str, str]:
     """(status, rule name, patched note). The note is kept only where patched decided."""
     resolved, note = patched_resolves(pin, patched, unusable)
+    base = post_release_base(pin)
+    # Used only where the base release decides the pin: the `= X` rule and the
+    # post-release rule. A pin inside on its own keeps its rule (see base_also_resolved).
+    through_base = (resolved and base is not None and _inside(base, clauses, spec)
+                    and base_also_resolved(base, patched, unusable))
     if len(clauses) == 1 and clauses[0][0] == "==":
         only = clauses[0][1]
         if pin == only or spec.contains(pin):
             return IN_RANGE, "single-version-equal", ""
         if pin < only:
             return UNDETERMINED, "single-version-pin-below", ""
+        if through_base:
+            return (UNDETERMINED, "single-version-pin-above-unresolved",
+                    _THROUGH_BASE_NOTE.format(base))
         if resolved:
             return FIXED, "single-version-pin-above-patched", note
         return UNDETERMINED, "single-version-pin-above-unresolved", note
     if not in_range(pin, clauses, spec):
         return FIXED, "out-of-range", ""
     if not _inside(pin, clauses, spec):  # inside only through its base release
+        if through_base:
+            return IN_RANGE, "post-release-in-range", _THROUGH_BASE_NOTE.format(base)
         if resolved:
             return FIXED, "post-release-patched", note
         return IN_RANGE, "post-release-in-range", note

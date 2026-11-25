@@ -17,6 +17,7 @@ import subprocess
 import tomllib
 
 import pytest
+from packaging.version import Version
 
 from tools import audit_all_locks
 from tools import check_lockfile_advisories as advisories
@@ -492,6 +493,123 @@ def test_a_post_release_pin_at_its_base_bound_fails_the_run_end_to_end(tmp_path,
     assert code == 1
     assert f"IN_RANGE     {GHSA_A}" in out
     assert "rule=post-release-in-range" in out
+    assert "OK:" not in out
+
+
+_THROUGH_BASE = "; patched: also resolves its base release {}, which the range holds"
+
+
+@pytest.mark.parametrize(
+    ("rng", "patched", "pinned", "status", "rule"),
+    [
+        # A patched list that also resolves the base release contradicts the range, which
+        # holds that release, so it cannot clear the post-release either: the pin reads as
+        # its base does, never cleaner.
+        ("<= 2.9.0", "2.9.0", "2.9.0.post0", watch.IN_RANGE,
+         "post-release-in-range" + _THROUGH_BASE.format("2.9.0")),
+        ("<= 2.9.0", "2.8.0", "2.9.0.post0", watch.IN_RANGE,
+         "post-release-in-range" + _THROUGH_BASE.format("2.9.0")),
+        ("<= 2.9.0", "2.8.3, 2.9.0", "2.9.0.post0", watch.IN_RANGE,
+         "post-release-in-range" + _THROUGH_BASE.format("2.9.0")),
+        (">= 2.0, <= 2.9.0", "2.9.0", "2.9.0.post0", watch.IN_RANGE,
+         "post-release-in-range" + _THROUGH_BASE.format("2.9.0")),
+        ("2.9.0 and earlier", "2.9.0", "2.9.0.post0", watch.IN_RANGE,
+         "post-release-in-range (interpreted: and-earlier)" + _THROUGH_BASE.format("2.9.0")),
+        ("1.0 - 2.9.0", "2.9.0", "2.9.0.post0", watch.IN_RANGE,
+         "post-release-in-range (interpreted: hyphen-range-inclusive)"
+         + _THROUGH_BASE.format("2.9.0")),
+        ("<= 2.9.0", ">= 2.9.0", "2.9.0.post0", watch.IN_RANGE,
+         "post-release-in-range" + _THROUGH_BASE.format("2.9.0")),
+        ("<= 2.9.0", "= 2.9.0", "2.9.0.post0", watch.IN_RANGE,
+         "post-release-in-range" + _THROUGH_BASE.format("2.9.0")),
+        ("<= 2.0rc1", "2.0rc1", "2.0rc1.post1", watch.IN_RANGE,
+         "post-release-in-range" + _THROUGH_BASE.format("2.0rc1")),
+        # The same through the `= X` rule: the pin reads as 2.0.post1 does with no fix.
+        ("= 2.0", "2.0", "2.0.post1", watch.UNDETERMINED,
+         "single-version-pin-above-unresolved" + _THROUGH_BASE.format("2.0")),
+        ("= 2.0", "1.9", "2.0.post1", watch.UNDETERMINED,
+         "single-version-pin-above-unresolved" + _THROUGH_BASE.format("2.0")),
+        ("= 2.0rc1", "1.9", "2.0rc1.post1", watch.UNDETERMINED,
+         "single-version-pin-above-unresolved" + _THROUGH_BASE.format("2.0rc1")),
+        # A fix spelt with a local label at the base is a build of the base release.
+        ("<= 2.9.0", "2.9.0+cpu", "2.9.0.post0", watch.IN_RANGE,
+         "post-release-in-range" + _THROUGH_BASE.format("2.9.0")),
+        ("> 2.0rc1, <= 2.0", "2.0+cpu", "2.0.post1", watch.IN_RANGE,
+         "post-release-in-range" + _THROUGH_BASE.format("2.0")),
+        ("= 2.0", "2.0+cpu", "2.0.post1", watch.UNDETERMINED,
+         "single-version-pin-above-unresolved" + _THROUGH_BASE.format("2.0")),
+    ],
+)
+def test_a_patched_version_that_also_resolves_the_base_release_resolves_nothing(
+    rng, patched, pinned, status, rule
+):
+    assert watch.classify(rng, patched, pinned) == (status, rule)
+    base = watch.post_release_base(Version(pinned))
+    assert watch.classify(rng, patched, str(base))[0] == watch.IN_RANGE
+
+
+@pytest.mark.parametrize(
+    ("rng", "patched", "pinned", "status", "rule"),
+    [
+        # A fix above the base release (a post-release of it) still clears the pin.
+        ("<= 2.9.0", "2.9.0.post1", "2.9.0.post1", watch.FIXED, "post-release-patched"),
+        ("<= 2.9.0", "2.9.0.post1", "2.9.0.post2", watch.FIXED, "post-release-patched"),
+        ("= 2.0", "2.0.post1", "2.0.post1", watch.FIXED, "single-version-pin-above-patched"),
+        ("<= 2.9.0", "2.9.0.post0", "2.9.0.post0+cpu", watch.FIXED, "post-release-patched"),
+        # A backport fix on another line does not stop the pin's own line's fix clearing it.
+        ("<= 2.9.0", "2.8.3, 2.9.0.post1", "2.9.0.post1", watch.FIXED,
+         "post-release-patched; patched: at or above every listed fix, the newest 2.9.0.post1"),
+        ("<= 2.9.0", "2.9.0+cpu, 2.9.0.post1", "2.9.0.post1", watch.FIXED,
+         "post-release-patched; patched: at or above every listed fix, the newest 2.9.0.post1"),
+        # A pin inside on its own keeps its rule, and so does a base the range does not hold.
+        (">= 1.0", "2.0", "2.0.post1", watch.FIXED, "lower-bound-only-patched"),
+        ("= 1.5", "1.6", "2.0.post1", watch.FIXED, "single-version-pin-above-patched"),
+    ],
+)
+def test_a_patched_version_above_the_base_release_still_clears_a_post_release(
+    rng, patched, pinned, status, rule
+):
+    assert watch.classify(rng, patched, pinned) == (status, rule)
+
+
+@pytest.mark.parametrize(
+    ("rng", "patched", "pinned", "status", "rule"),
+    [
+        # A clause the pin fails, bounded above the base release: upstream distinguishes
+        # post-releases there, so the pin's own ordering decides, not its base release.
+        ("< 2.9.0.post1", None, "2.9.0.post2", watch.FIXED, "out-of-range"),
+        ("< 2.9.0.post1", "", "2.9.0.post2", watch.FIXED, "out-of-range"),
+        ("<= 2.9.0.post1", None, "2.9.0.post2", watch.FIXED, "out-of-range"),
+        (">= 2.0, < 2.9.0.post1", None, "2.9.0.post3", watch.FIXED, "out-of-range"),
+        ("< 2.0.post1", None, "2.0.post1+cpu", watch.FIXED, "out-of-range"),
+        ("< 2.0.post0.dev1", None, "2.0.post0", watch.FIXED, "out-of-range"),
+        ("<= 2.0, != 2.0.post1", None, "2.0.post1", watch.FIXED, "out-of-range"),
+        ("< 2.9.0.post1", "2.9.0.post1", "2.9.0.post2", watch.FIXED, "out-of-range"),
+        ("< 2.0rc1.post1", "1.9", "2.0rc1.post1", watch.FIXED, "out-of-range"),
+        # Controls: inside on its own, and a bound above the base that the pin passes.
+        ("< 2.9.0.post1", None, "2.9.0.post0", watch.IN_RANGE, "in-range"),
+        ("<= 2.9.0.post1", None, "2.9.0.post1", watch.IN_RANGE, "in-range"),
+        ("<= 2.9.0, < 3.0", None, "2.9.0.post0", watch.IN_RANGE, "post-release-in-range"),
+    ],
+)
+def test_a_range_bound_above_the_base_release_is_read_by_the_pins_own_ordering(
+    rng, patched, pinned, status, rule
+):
+    assert watch.classify(rng, patched, pinned) == (status, rule)
+
+
+@pytest.mark.parametrize("patched", ["2.9.0", "2.8.0"])
+def test_a_fix_at_or_below_the_base_release_does_not_clear_a_post_release_end_to_end(
+    tmp_path, capsys, patched
+):
+    # The live locks pin python-dateutil==2.9.0.post0, which carries 2.9.0's code.
+    locks = write_tree(tmp_path, {"lock.txt": ["python-dateutil==2.9.0.post0"]},
+                       {"python-dateutil": "dateutil/dateutil"})
+    code, out = run_main(tmp_path, capsys, locks, {"dateutil/dateutil": [
+        adv(GHSA_A, vuln("python-dateutil", "<= 2.9.0", patched))]})
+    assert code == 1
+    assert f"IN_RANGE     {GHSA_A}" in out
+    assert "rule=post-release-in-range" + _THROUGH_BASE.format("2.9.0") in out
     assert "OK:" not in out
 
 
