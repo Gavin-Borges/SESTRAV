@@ -11,6 +11,7 @@ repository's AST-level non-ASCII literal gate stays clean (.claude/rules/encodin
 
 from __future__ import annotations
 
+import itertools
 import json
 import pathlib
 import subprocess
@@ -446,6 +447,89 @@ def test_fixed_rows_are_counted_by_rule_name_whatever_their_note(tmp_path, capsy
 )
 def test_a_pin_is_in_range_when_ordering_or_membership_says_so(rng, pinned, status, rule):
     assert watch.classify(rng, None, pinned) == (status, rule)
+
+
+@pytest.mark.parametrize(
+    ("rng", "patched", "pinned", "status", "rule"),
+    [
+        # Each clause holds by ordering OR its own membership, never the whole range by one
+        # reading: 2.0+cpu holds `> 2.0rc1` by ordering (membership drops a local build of
+        # the bound's release from `>`) and `<= 2.0` by membership. Read whole-range, these
+        # local builds were cleared while their public versions read IN_RANGE.
+        ("> 2.0rc1, <= 2.0.post1", None, "2.0.post1+cpu", watch.IN_RANGE, "in-range"),
+        ("> 2.0rc1, <= 2.0", None, "2.0+cpu", watch.IN_RANGE, "in-range"),
+        ("> 2.0, <= 2.0.post1", None, "2.0.post1+cpu", watch.IN_RANGE, "in-range"),
+        ("> 2.0, <= 2.0.post1, != 2.0", None, "2.0.post1+cpu", watch.IN_RANGE, "in-range"),
+        ("> 2.0rc1, <= 2.0.post1.dev1", None, "2.0.post1.dev1+cpu", watch.IN_RANGE,
+         "in-range"),
+        ("> 2.0rc1, <= 2.0.post1", "2.0.post2", "2.0.post1+cpu", watch.IN_RANGE, "in-range"),
+        # The base-release guard reads each clause the same way: 2.0.post1+cpu holds
+        # `<= 2.0.post1` by membership, so that clause leaves its base 2.0+cpu to decide.
+        ("== 2.0, <= 2.0.post1", None, "2.0.post1+cpu", watch.IN_RANGE, "post-release-in-range"),
+        # Their public versions, inside on their own.
+        ("> 2.0rc1, <= 2.0.post1", None, "2.0.post1", watch.IN_RANGE, "in-range"),
+        ("> 2.0rc1, <= 2.0", None, "2.0", watch.IN_RANGE, "in-range"),
+        # A clause naming that exact local version still excludes it.
+        ("<= 2.0, != 2.0+cpu", None, "2.0+cpu", watch.FIXED, "out-of-range"),
+    ],
+)
+def test_each_clause_holds_by_ordering_or_its_own_membership(rng, patched, pinned, status, rule):
+    assert watch.classify(rng, patched, pinned) == (status, rule)
+
+
+@pytest.mark.parametrize(
+    ("rng", "patched", "pinned", "status", "rule"),
+    [
+        # Side effect of the clause-by-clause reading, fail-closed by design: a range no
+        # public version is inside still holds a local version clause by clause.
+        ("> 2.0rc1, <= 2.0rc1", None, "2.0rc1+cpu", watch.IN_RANGE, "in-range"),
+        # Its public version stays outside.
+        ("> 2.0rc1, <= 2.0rc1", None, "2.0rc1", watch.FIXED, "out-of-range"),
+    ],
+)
+def test_an_empty_range_that_holds_a_local_version_reads_in_range(
+    rng, patched, pinned, status, rule
+):
+    assert watch.classify(rng, patched, pinned) == (status, rule)
+
+
+_GRID_BOUNDS = ["1.9", "2.0rc1", "2.0", "2.0.post1.dev1", "2.0.post1", "2.1"]
+_GRID_PUBLIC_PINS = ["1.9", "2.0rc1", "2.0", "2.0.post1.dev1", "2.0.post1", "2.0rc1.post1",
+                     "2.1"]
+_GRID_EXCLUSIONS = [None, "!= 2.0", "!= 2.0.post1", "!= 2.0+cpu", "!= 2.0.post1+cpu"]
+
+
+def _grid_ranges() -> list[str]:
+    lowers = [None] + [f"{op} {bound}" for op in (">", ">=") for bound in _GRID_BOUNDS]
+    uppers = [None] + [f"{op} {bound}" for op in ("<", "<=") for bound in _GRID_BOUNDS]
+    ranges = {", ".join(part for part in parts if part)
+              for parts in itertools.product(lowers, uppers, _GRID_EXCLUSIONS) if any(parts)}
+    return sorted(ranges | {f"= {bound}" for bound in _GRID_BOUNDS} | {"= 2.0+cpu", "all"})
+
+
+def test_a_local_build_never_reads_fixed_where_its_public_version_reads_in_range():
+    # A local build carries its public version's code, so where that version reads
+    # IN_RANGE the build must not read FIXED, unless the range itself excludes the build
+    # in a `!=` clause: naming that exact local version, or the local release it is a
+    # post-release of (2.0.post1+cpu carries 2.0+cpu's code, so `!= 2.0+cpu` excludes it).
+    checked = inside = 0
+    wrong = []
+    for rng, patched, public in itertools.product(_grid_ranges(), [None, "2.1"],
+                                                  _GRID_PUBLIC_PINS):
+        pinned = f"{public}+cpu"
+        base = watch.post_release_base(Version(pinned))
+        excluded = {f"!= {pinned}"} | ({f"!= {base}"} if base is not None else set())
+        if excluded & {clause.strip() for clause in rng.split(",")}:
+            continue
+        checked += 1
+        if watch.classify(rng, patched, public)[0] != watch.IN_RANGE:
+            continue
+        inside += 1
+        got = watch.classify(rng, patched, pinned)
+        if got[0] == watch.FIXED:
+            wrong.append((rng, patched, pinned, got))
+    assert not wrong, wrong[:10]
+    assert checked > 10_000 and inside > 2_000, (checked, inside)  # not vacuous
 
 
 @pytest.mark.parametrize(

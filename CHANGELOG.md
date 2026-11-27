@@ -29,13 +29,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   reason, as packages it cannot cover: an off-GitHub host, NVIDIA's bulletin-only
   publication, or no repository URL in the metadata), lists with read-only `gh api` calls
   the advisories of each repository the map assigns a pinned package to, and classifies
-  each pinned version as IN_RANGE, FIXED, UNDETERMINED or UNPARSABLE. A range that names a
-  single release other than the pin is UNDETERMINED, since upstream assessed that release
-  alone, unless the pin is above that release and the patched versions resolve it, which
-  makes the row FIXED. One patched version resolves every pin at or above it; a list of
-  several is read as one fix per release line, so a pin below its own line's fix stays
-  open and an older line's fix never clears it, and a list with a clause naming no version
-  resolves nothing. An UNDETERMINED row is never reported as clean, and neither is a range
+  each pinned version as IN_RANGE, FIXED, UNDETERMINED or UNPARSABLE. A pin is inside a
+  range when every clause holds for it by PEP 440 ordering or by that clause's own
+  specifier membership, so a local build such as 2.0+cpu is inside `> 2.0rc1, <= 2.0` as
+  2.0 is, and a `!= X` clause never excludes a local build of X, so `<= 2.0, != 2.0` holds
+  2.0+cpu (an over-report, never a false all-clear); outside a single-release range, a
+  post-release is also inside wherever the release it is a post-release of is, unless a
+  clause bounded above that release excludes it. A range that names a single release other
+  than the pin is UNDETERMINED, since upstream assessed that release alone, unless the pin
+  is above that release and the patched versions resolve it, which makes the row FIXED.
+  Patched versions clear a pin only where the range has no clause other than a lower bound
+  (`all` included), names a single release, or holds the pin only through the release it
+  is a post-release of; in the last two, a patched list that also resolves the pin's base
+  release, where the range holds that release, resolves nothing, so 2.0.post1 stays
+  UNDETERMINED against `= 2.0` with 2.0 listed as patched, and 2.9.0.post0 stays IN_RANGE
+  against `<= 2.9.0` with 2.8.0 listed. Where patched versions can clear a pin, one
+  patched version resolves every pin at or above it; a list of several is read as one fix
+  per release line, so a pin below its own line's fix stays open and an older line's fix
+  never clears it, and a list with a clause naming no version resolves nothing. An
+  UNDETERMINED row is never reported as clean, and neither is a range
   the watch cannot parse or a repository whose listing failed; a pinned package in neither
   table of the map is printed by name as UNMAPPED. An advisory entry with an empty package
   name, the shape of pytorch/pytorch's GHSA-v32g-mr63-3j83, or with free text where the

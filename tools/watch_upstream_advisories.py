@@ -79,18 +79,25 @@ with the rewrite named on the row as "(interpreted: ...)":
     `X and earlier` (or below)      ->  `<= X`
     a bare `X`                      ->  `= X`  (so the single-version rules below apply)
     `all` or `all versions`         ->  every version
-Any other text is UNPARSABLE. A pin is inside a range when PEP 440 version ORDERING or
-SpecifierSet membership says so; either one is enough. Membership alone excludes
+Any other text is UNPARSABLE. A pin is inside a range when every clause holds for it, and
+a clause holds when PEP 440 version ORDERING or that clause's own specifier membership
+says so; either one is enough, read clause by clause. Membership alone excludes
 pre-releases from `< X` and post-releases from `> X` (a rule for selecting releases, not
 for describing a defect), so 2.0rc1 is inside `< 2.0` by ordering; ordering alone puts a
-local version such as 2.0+cpu above 2.0, so it is inside `<= 2.0` by membership. A
-post-release is also inside any range the release it is a post-release of is inside (PEP
-440: a post-release fixes errors that do not affect the distributed software), so
-2.9.0.post0 is inside `<= 2.9.0`, while 2.0.post1 stays outside `< 2.0`. That does not
-apply where a clause the pin fails has its bound above that base release (`< 2.9.0.post1`
-against 2.9.0.post2): upstream distinguishes post-releases there, so the pin's own
-reading decides. A one-version `= X` range keeps its own rules below, so 2.0.post1
-against `= 2.0` is UNDETERMINED, not IN_RANGE.
+local version such as 2.0+cpu above 2.0, so it is inside `<= 2.0` by membership; and
+2.0+cpu is inside `> 2.0rc1, <= 2.0` by ordering on the first clause and membership on the
+second. So a range no public version is inside can still hold a local version
+(`> 2.0rc1, <= 2.0rc1` holds 2.0rc1+cpu), which reads IN_RANGE: the reading that fails
+closed. Likewise a `!= X` clause holds for a local build of X by ordering, so it never
+excludes that build: `<= 2.0, != 2.0` holds 2.0+cpu, which reads IN_RANGE while 2.0 reads
+FIXED, an over-report and never a false all-clear. A post-release is also inside any range
+the release it is a post-release of is inside (PEP 440: a post-release fixes errors that
+do not affect the distributed software), so 2.9.0.post0 is inside `<= 2.9.0`, while
+2.0.post1 stays outside `< 2.0`. That does not apply where a clause that holds for the pin
+by neither reading has its bound above that base release (`< 2.9.0.post1` against
+2.9.0.post2): upstream distinguishes post-releases there, so the pin's own reading
+decides. A one-version `= X` range keeps its own rules below, so 2.0.post1 against `= 2.0`
+is UNDETERMINED, not IN_RANGE.
 
 - IN_RANGE      the pin is inside the range, and no rule below resolves it (rule
                 post-release-in-range when it is inside only through its base release).
@@ -196,7 +203,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.specifiers import InvalidSpecifier, Specifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
 if __package__:  # imported as tools.watch_upstream_advisories (the tests, or `python -m`)
@@ -518,37 +525,56 @@ def post_release_base(pin: Version) -> Version | None:
     return Version(text)
 
 
+def _holds(op: str, bound: Version, pin: Version) -> bool:
+    """Whether one clause holds for ``pin``: by PEP 440 ordering OR that clause's membership.
+
+    Read clause by clause, never the whole range by one reading: 2.0+cpu holds `> 2.0rc1`
+    by ordering (membership drops a local build of the bound's release from `>`) and
+    `<= 2.0` by membership (ordering puts the local label above 2.0).
+    """
+    return _ORDER[op](pin, bound) or Specifier(f"{op}{bound}", prereleases=True).contains(pin)
+
+
 def _inside(pin: Version, clauses: Sequence[tuple[str, Version]], spec: SpecifierSet) -> bool:
-    """Whether ``pin`` itself is inside the range, by ordering OR membership."""
-    return all(_ORDER[op](pin, bound) for op, bound in clauses) or spec.contains(pin)
+    """Whether ``pin`` itself is inside the range: every clause holds for it (_holds), or
+    the whole set's membership says so, which implies the first."""
+    return all(_holds(op, bound, pin) for op, bound in clauses) or spec.contains(pin)
 
 
 def in_range(pin: Version, clauses: Sequence[tuple[str, Version]], spec: SpecifierSet) -> bool:
     """Whether ``pin`` is inside the range: by PEP 440 version ORDERING, OR by membership,
-    OR, for a post-release, because the release it is a post-release of is inside.
+    read clause by clause (_holds), OR, for a post-release, because the release it is a
+    post-release of is inside.
 
     Ordering alone: under PEP 440 a specifier `< 2.0` excludes 2.0rc1 and `> 2.5` excludes
     2.5.post1, which are pip's rules for SELECTING a release. An advisory range is about
     which releases carry the defect, and 2.0rc1 precedes the fixed 2.0, so ordering reads
     it as inside `< 2.0`. Membership alone: ordering puts a local version such as 2.0+cpu
-    above 2.0, while a specifier ignores the local label, so `<= 2.0` contains it. Base
+    above 2.0, while a specifier ignores the local label, so `<= 2.0` contains it. Clause
+    by clause: 2.0+cpu holds `> 2.0rc1` by ordering and `<= 2.0` by membership, so it is
+    inside `> 2.0rc1, <= 2.0` as 2.0 is, though neither reading holds both clauses. Base
     release: ordering and membership both put 2.0.post1 above 2.0, so outside `<= 2.0`,
     while PEP 440 defines a post-release as fixing errors that do not affect the
     distributed software, so 2.0.post1 carries 2.0's code and is inside wherever 2.0 is
     (post_release_base). Any one saying "inside" is enough: the union is the reading that
-    cannot hide a pin.
+    cannot hide a pin. For a pin without a local label, membership never holds a clause
+    ordering fails, so the clause-by-clause reading changes nothing there.
 
     Except where the range draws its own line between the base and the pin: when a clause
-    the pin fails has its bound above the base (a post-release of it or a dev release of
-    one, as in `< 2.9.0.post1` against 2.9.0.post2, or `!= 2.0.post1` against 2.0.post1),
-    upstream distinguishes post-releases there, so the pin's own reading decides.
+    that holds for the pin by neither reading has its bound above the base (a post-release
+    of it or a dev release of one, as in `< 2.9.0.post1` against 2.9.0.post2, or
+    `!= 2.0.post1` against 2.0.post1), upstream distinguishes post-releases there, so the
+    pin's own reading decides.
+
+    Side effect, fail-closed: a range no public version is inside can hold a local version
+    clause by clause, so `> 2.0rc1, <= 2.0rc1` holds 2.0rc1+cpu, which reads IN_RANGE.
     """
     if _inside(pin, clauses, spec):
         return True
     base = post_release_base(pin)
     if base is None:
         return False
-    if any(base < bound and not _ORDER[op](pin, bound) for op, bound in clauses):
+    if any(base < bound and not _holds(op, bound, pin) for op, bound in clauses):
         return False
     return _inside(base, clauses, spec)
 
