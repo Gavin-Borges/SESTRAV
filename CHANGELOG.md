@@ -27,12 +27,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   GHSA-jmm4-8x35-q6fq, GHSA-mmf6-974m-4f43 and GHSA-9w45-w2cj-r5hx, affect releases before
   4.14.0, which covers every platformdirs pin at this change (4.9.6, 4.10.0, 4.11.1 and
   4.11.3). websockets GHSA-6m5v-9gmr-5665 (medium) affects `<17.4` and lists 17.4 as the
-  fix. That fix caps the fragments per message only in websockets' own asyncio, sync, trio
-  and legacy receivers; the demo's server, uvicorn 0.54.0, which streamlit 1.66.1 starts
-  with `ws="websockets-sansio"`, buffers continuation frames itself with no such cap. So
-  this lift takes the demo lock out of the advisory's affected range without bounding
-  memory on the demo's WebSocket path. A further 27 filelock advisories (4 medium, 23 low)
-  name only 4.2.12 and list 4.3.0
+  fix. That fix caps the fragments per message only in websockets' own asyncio,
+  sync, trio and legacy receivers; the demo's server, uvicorn 0.54.0, which streamlit
+  1.66.1 starts with `ws="websockets-sansio"`, buffers continuation frames itself
+  with no such cap. So this lift takes the demo lock out of the advisory's affected
+  range without closing that exposure on the demo's WebSocket path: the message-size
+  limit uvicorn passes to websockets (streamlit's `server.maxMessageSize`)
+  bounds payload bytes, not the number of empty continuation frames. A further
+  27 filelock advisories (4 medium, 23 low) name only 4.2.12 and list 4.3.0
   as the fix, and 10 platformdirs advisories (6 medium, 4 low) name only 4.14.7 and list
   4.14.8; each names the release this change moves to as patched. On 2026-11-22 GitHub's
   global advisory database returned 404 for all 48, and pip-audit 2.10.1 reported none of
