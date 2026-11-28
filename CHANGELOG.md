@@ -17,6 +17,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **The `pyproject.toml` biopython floor rises from 1.87 to 1.88, outside the range of
+  biopython's own repository advisory GHSA-cxcq-r753-xf25 (high).** Per the advisory, a
+  crafted NEXUS file parsed by a release before 1.88 can execute arbitrary Python through
+  `eval()`, and 1.88 is the fix; GitHub scores it CVSS 3.1 8.8. It carries no CVE id, and
+  on 2026-11-26 GitHub's global advisory database returned 404 for it; pip-audit's feeds
+  were not queried. No tracked Python file mentions Nexus. Every tracked lock that pins
+  biopython (`requirements.txt`, `environments/requirements.lock`,
+  `environments/requirements-api.txt` and `environments/requirements-demo.txt`) already
+  pins 1.88, so no lock changes: the floor stops a resolve from the package metadata from
+  selecting 1.87, and
+  `tests/test_declared_floors_cover_advisories_and_wheels.py` now names 1.87 as a release
+  the core floor must exclude.
+  The install hint that `scripts/compute_contact_freqs.py` and
+  `scripts/run_pandora_structures.py` print when `Bio.PDB` cannot be imported now reads
+  `pip install "biopython>=1.88"` instead of `pip install biopython>=1.87`, which named a
+  release this floor excludes and, typed into bash, passed no version specifier to pip:
+  the unquoted `>=` is a redirect, so bash wrote pip's output to a new file named `=1.87`.
 - **filelock moves from 4.2.4 to 4.3.0, platformdirs to 4.14.8 and websockets from 16.1.1
   to 17.4 in every lock that pins each, and `pyproject.toml` excludes torch 2.14.x,
   closing repository advisories that no feed reports.** Four filelock advisories cover
