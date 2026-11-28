@@ -47,9 +47,9 @@ torch==2.13.0
 torch-geometric==2.7.0
 
 # API scaffolding
-fastapi==0.143.2
+fastapi==0.163.2
 uvicorn==0.54.0
-pydantic==2.14.1
+pydantic==2.14.4
 
 # No keras or protobuf pins. Until this change this file pinned keras==3.15.1
 # and protobuf==7.35.1 as "security: minimum version pins" (keras

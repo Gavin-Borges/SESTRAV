@@ -3,10 +3,11 @@
 Companion to tests/test_declared_floors_exclude_incompatible_releases.py, which
 covers [project].dependencies against releases this package cannot run on. This
 file covers the floors raised on 2026-10-12, in the core list, in the extras and in
-[build-system].requires. A floor is what a plain `pip install .` or a downstream
-consumer resolves against; the locks pin newer versions and say nothing about it.
+[build-system].requires, and the fastapi and pydantic floors raised again on
+2026-11-21. A floor is what a plain `pip install .` or a downstream consumer resolves
+against; the locks pin newer versions and say nothing about it.
 
-Each excluded release below is named with its reason, which is one of four:
+Each excluded release below is named with its reason, which is one of five:
 
 - A fixed advisory. The release sits inside the structured affected range of an
   OSV record (https://api.osv.dev/v1/query) that gives a fixed release, read from
@@ -25,8 +26,17 @@ Each excluded release below is named with its reason, which is one of four:
   release admits is affected. 0.133.0, the next release, is the first since
   0.100.0 whose metadata admits starlette 1.3.1, the lowest starlette clear of
   every OSV starlette record that gives a fixed release.
+- A fixed advisory that no feed carried. The release sits inside the structured
+  affected range of a repository advisory published in the package's own GitHub
+  repository (gh api repos/<owner>/<repo>/security-advisories/<id>) that gives a
+  patched release, while GitHub's global advisory database returned 404 for it and
+  pip-audit's OSV and PyPI feeds reported nothing against an affected release on
+  2026-11-21. For fastapi GHSA-f56c-v883-vx8r, 0.163.1 is the highest non-yanked
+  release in that range, and for pydantic GHSA-3r8g-cqwr-jr29 and
+  GHSA-qpmf-fgh3-ff25 it is 2.14.1.
 
-That fastapi floor admits every starlette from 0.40.0 on, and starlette 0.48.0
+The fastapi floor admits every starlette from 0.46.0 on: fastapi 0.163.2 declares
+starlette>=0.46.0, and 0.164.0 and 0.165.0 declare starlette>=1.6.0. Starlette 0.48.0
 renamed four status constants. Each of the eight spellings is missing on one side
 of that rename or a deprecated alias on the other, so code under api/ must read
 none of them; the last test below checks it.
@@ -156,6 +166,14 @@ EXCLUDED_RELEASES = [
     ),
     pytest.param(
         FASTAPI_EXTRAS,
+        "fastapi",
+        "0.163.1",
+        "is affected by GHSA-f56c-v883-vx8r, a fastapi repository advisory that no "
+        "feed carried on 2026-11-21, fixed in 0.163.2",
+        id="fastapi-0.163.1-ghsa-f56c-v883-vx8r",
+    ),
+    pytest.param(
+        FASTAPI_EXTRAS,
         "pydantic",
         "2.3.0",
         "is affected by CVE-2024-3772 (GHSA-mr82-8j83-vxmv), fixed in 2.4.0",
@@ -168,6 +186,15 @@ EXCLUDED_RELEASES = [
         "pins pydantic-core==2.18.4, which publishes no CPython 3.13 wheel for "
         "Linux x86_64 or win_amd64",
         id="pydantic-2.7.4-core-has-no-cp313-wheel",
+    ),
+    pytest.param(
+        FASTAPI_EXTRAS,
+        "pydantic",
+        "2.14.1",
+        "is affected by GHSA-3r8g-cqwr-jr29 (CVE-2026-133424) and GHSA-qpmf-fgh3-ff25 "
+        "(CVE-2026-133429), pydantic repository advisories that no feed carried on "
+        "2026-11-21, fixed in 2.14.2",
+        id="pydantic-2.14.1-ghsa-3r8g-cqwr-jr29-ghsa-qpmf-fgh3-ff25",
     ),
     pytest.param(
         DEMO,
@@ -325,6 +352,6 @@ def test_api_reads_no_status_name_that_only_part_of_the_admitted_starlette_defin
     sites = _api_sites_reading_renamed_status_names()
     assert not sites, (
         "code under api/ reads a starlette status name that starlette 0.48.0 renamed, "
-        "while the fastapi floor admits starlette from 0.40.0 on, before and after that "
+        "while the fastapi floor admits starlette from 0.46.0 on, before and after that "
         f"rename: {', '.join(sites)}. Use the integer status code instead."
     )

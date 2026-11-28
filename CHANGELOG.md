@@ -17,6 +17,79 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **fastapi moves from 0.143.2 to 0.163.2, configargparse from 1.7.5 to 1.10.2 and
+  pydantic to 2.14.4 in every lock that pins each, closing fastapi GHSA-f56c-v883-vx8r
+  (high), configargparse GHSA-6m27-337c-jcgf (high), and pydantic GHSA-qpmf-fgh3-ff25 /
+  CVE-2026-133429 and GHSA-3r8g-cqwr-jr29 / CVE-2026-133424 (medium).** All four are
+  repository advisories that the maintainers published in their own GitHub repositories;
+  the two high ones carry no CVE id. On 2026-11-21 GitHub's global advisory database
+  returned 404 for each (and no record for either pydantic CVE id), and pip-audit's OSV and
+  PyPI feeds reported none of them, so neither Dependabot nor the `pip-audit` job flagged
+  them. fastapi `>=0.123.2,<0.163.2` can spend quadratic CPU time extracting query, header or
+  form parameters (denial of service), and 0.163.2 is the fix. At this change
+  `requirements.txt`, `environments/requirements.lock`, `environments/requirements-api.txt`
+  and `environments/requirements-demo.txt` are the only tracked locks that pin fastapi.
+  `requirements.in`, `environments/requirements-api.in` and
+  `environments/requirements-demo.in` now pin 0.163.2, and the `pyproject.toml` floors in
+  `[dev]`, `[api]` and `[demo]` rise from `fastapi>=0.133.0` to `fastapi>=0.163.2`, so a
+  resolve from the package metadata cannot select an affected release either.
+  `tools/update_dependencies.py --target fastapi` recompiled the locks: in each of the four,
+  only the fastapi pin and its two hashes change, and anyio's `# via` list gains fastapi,
+  since 0.163.2 requires `anyio>=4.1.0`. configargparse `>=0.10.0,<=1.7.5` lets a config
+  file or environment value select a parser's write-out config file argument, overwriting
+  a file and disclosing configuration values; 1.7.6 is the fix. At this change it arrives
+  only through snakemake and snakemake-interface-common, in
+  `environments/requirements.lock` and `environments/requirements-ci.txt`, and neither
+  declares an upper bound, so `tools/update_dependencies.py --target configargparse` moves
+  it to 1.10.2, the newest release, with no input-file change and no other pin moving. Per
+  the advisory, a parser with no write-out argument is not affected, and the source of
+  snakemake 9.27.0, the pinned release, names no write-out argument. snakemake 9.27.0 with
+  configargparse 1.10.2 completes both Snakemake dry-run legs of `ci.yml` (measured on
+  Windows, 12 and 60 jobs, as with 1.7.5). pydantic `>=2.0,<2.14.2` lets an unvalidated
+  value overwrite a validated aliased `TypedDict` or dataclass field when extra data is
+  allowed, and `>=2.13.0,<2.14.2` leaves the keys of extra data unvalidated in JSON model
+  validation; 2.14.2 fixes both. At this change pydantic is pinned in `requirements.txt`,
+  `environments/requirements.lock`, `environments/requirements-api.txt`,
+  `environments/requirements-demo.txt` and `environments/requirements-ci.txt` at 2.14.1,
+  and in `environments/requirements-semgrep.txt` at 2.13.5. `requirements.in`,
+  `environments/requirements-api.in` and `environments/requirements-demo.in` now pin
+  2.14.4, the newest release, rather than 2.14.2: `tools/update_dependencies.py --target
+  pydantic` resolves 2.14.4 in the two locks whose inputs do not pin pydantic (the CI and
+  semgrep tool locks), and CI's `test` job installs `requirements.txt` and
+  `environments/requirements-ci.txt` into one environment, where
+  `tests/test_workflow_coinstall_pin_divergence.py` fails on any package that newly
+  diverges. In the first five locks pydantic moves to 2.14.4 and pydantic-core from 2.50.1
+  to 2.50.5, the release pydantic 2.14.4 pins exactly. In the semgrep tool lock pydantic
+  moves from 2.13.5 to 2.14.4, pydantic-core from 2.46.5 to 2.50.5, typing-extensions from
+  4.15.0 to 4.16.0 and typing-inspection from 0.4.2 to 0.4.5, since pydantic 2.14.4
+  requires `typing-extensions>=4.16.0` and `typing-inspection>=0.4.4`. No override line is
+  needed there: semgrep 1.179.0 declares no pydantic requirement, mcp 1.30.0 admits
+  `pydantic<3.0.0,>=2.11.0` and pydantic-settings 2.15.0 `pydantic>=2.7.0`. That move also
+  clears two further pydantic repository advisories that cover 2.13.5 and that GitHub's
+  global advisory database did not carry on 2026-11-21, GHSA-955g-x97g-8mcp and
+  GHSA-gj4f-r7mf-jjxh (medium, fixed in 2.14.0). The `pyproject.toml` pydantic floors in
+  `[dev]`, `[api]` and `[demo]` rise from `pydantic>=2.8.0` to `pydantic>=2.14.2`; 2.14.2
+  pins pydantic-core 2.50.2, which publishes CPython 3.11, 3.12 and 3.13 wheels for Linux
+  x86_64 and win_amd64. Each recompile also rewrote
+  `environments/requirements-pip-audit.txt`, through drift unrelated to this change, and
+  that file is left as it was. `tests/test_dependency_tooling.py` adds advisory floors of
+  0.163.2 for fastapi, 1.7.6 for configargparse and 2.14.2 for pydantic, checked in every
+  lock `tools/check_hash_pins.py` treats as hash-pinned, so each fails against the previous
+  locks and passes against these, and
+  `tests/test_declared_floors_cover_advisories_and_wheels.py` adds fastapi 0.163.1 and
+  pydantic 2.14.1 as releases the `pyproject.toml` floors must exclude. A third such HIGH,
+  anyio
+  GHSA-g36m-r6gw-cj73, has no fixed release at this change; it is recorded in
+  `SECURITY.md`'s Risk-Acceptance Register as a dated risk acceptance with a weekly
+  re-review, and `environments/accepted_advisories.toml` is unchanged, since no feed
+  reports it. Two text-only corrections from the review of the wcmatch entry below ride
+  along: a comment in `tests/test_dependency_tooling.py` now names all three of
+  `environments/semgrep-overrides.txt`'s exit conditions rather than "both", and that file's
+  wcmatch paragraph records that wcmatch 11.2 and bracex 3.2.4 declare
+  `Requires-Python: >=3.11` and that the semgrep jobs run Python 3.11. `docs/sbom.json`
+  and `docs/DEPENDENCY_LICENSES.md`, which still list ConfigArgParse 1.7.5, fastapi
+  0.143.2, pydantic 2.14.1 and pydantic_core 2.50.1 at this change, follow in a second
+  commit, from the CI `python-sbom` artifact.
 - **The semgrep tool lock moves wcmatch from 8.5.2 to 11.2 and bracex from 2.6 to 3.2.4,
   closing CVE-2026-132276 / GHSA-53pm-wgxf-c6qf (medium).** wcmatch <= 11.1 turns each `*`
   of a pattern into a lazy `.*?` under default flags, so matching costs grow polynomially
