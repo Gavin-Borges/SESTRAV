@@ -17,6 +17,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **`SECURITY.md`'s Risk-Acceptance Register marks the fastapi GHSA-f56c-v883-vx8r
+  acceptance resolved and records websockets GHSA-6m5v-9gmr-5665 (medium) as a dated risk
+  acceptance.** Every tracked lock that pins fastapi now pins 0.163.2 and every
+  `pyproject.toml` fastapi floor requires it, so that acceptance lapsed by its first
+  condition before its 2026-12-01T20:24:47Z hard expiry; the entry is kept as the record.
+  On 2026-11-28 `environments/requirements-demo.txt` pinned websockets 16.1.1, through
+  streamlit, inside GHSA-6m5v-9gmr-5665's affected range `<17.4`: a client that can open a
+  WebSocket connection can send zero-length, non-final continuation frames without end. On
+  the demo's path, uvicorn's websockets-sansio protocol, which streamlit 1.66.1 selects,
+  collects them in its own list with no frame limit, and websockets 17.4's fragment cap
+  does not reach that path. The acceptance therefore holds for loopback-only deployment
+  until 2026-12-13T13:42:23Z, with a weekly re-review, and does not lapse when websockets
+  17.4 lands. `environments/accepted_advisories.toml` is unchanged.
 - **fastapi moves from 0.143.2 to 0.163.2, configargparse from 1.7.5 to 1.10.2 and
   pydantic to 2.14.4 in every lock that pins each, closing fastapi GHSA-f56c-v883-vx8r
   (high), configargparse GHSA-6m27-337c-jcgf (high), and pydantic GHSA-qpmf-fgh3-ff25 /
