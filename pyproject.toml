@@ -126,7 +126,7 @@ dependencies = [
     # metadata a PyPI consumer resolves, not in the test environment. Floors are
     # set below the locked versions rather than at them. The mhcflurry and scipy
     # floors were raised on 2026-10-11, and the biopython and PyYAML floors on
-    # 2026-10-12, for the reasons given beside each.
+    # 2026-10-12 (biopython again on 2026-11-26), for the reasons given beside each.
     #   biopython  functions/stage1_peptide_generation - pipeline stage 1
     #   mhcflurry  functions/stage2_mhc_binding_prediction - pipeline stage 2
     # Both are reached by `sestrav predict`, so without them the flagship
@@ -140,7 +140,17 @@ dependencies = [
     # or 3.13 wheel for Linux x86_64 or win_amd64, and 1.81 to 1.84 have none for
     # 3.13. Measured on Linux with pip 26.2.1 and no C compiler, 1.80's sdist fails
     # to build on 3.12 and 1.84's on 3.13, each with No such file or directory: 'cc'.
-    "biopython>=1.87",
+    # biopython 1.88, raised from 1.87 on 2026-11-26: the advisory binds.
+    # biopython's own repository advisory GHSA-cxcq-r753-xf25 (high, CVSS 3.1 8.8,
+    # arbitrary code execution in the Bio.Nexus NEXUS parser) lists every release
+    # before 1.88 as affected and gives 1.88 as the fix. It carries no CVE id, and
+    # GitHub's global advisory database returned 404 for it on 2026-11-26. No
+    # tracked Python file mentions Nexus. Every tracked lock that pins biopython
+    # already pins 1.88, so this floor moves no install from a lock; it stops a
+    # resolve from the package metadata from selecting 1.87, and fails the tests that
+    # compare requirements.in and the image locks against it if either is ever
+    # re-pinned below 1.88.
+    "biopython>=1.88",
     # mhcflurry 2.2.0: every 2.1.x release requires TensorFlow and imports
     # pkg_resources at module level in mhcflurry/downloads.py, and setuptools has
     # not shipped pkg_resources since 82.0.0. 2.2.0 requires torch instead and
