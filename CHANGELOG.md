@@ -31,8 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the core floor must exclude.
   The install hint that `scripts/compute_contact_freqs.py` and
   `scripts/run_pandora_structures.py` print when `Bio.PDB` cannot be imported now reads
-  `pip install "biopython>=1.88"` instead of `pip install biopython>=1.87`, which named a
-  release this floor excludes and, typed into bash, passed no version specifier to pip:
+  `pip install "biopython>=1.88"`. The previous hint was unquoted and named 1.87, a
+  release this floor excludes, and typed into bash it passed no version specifier to pip:
   the unquoted `>=` is a redirect, so bash wrote pip's output to a new file named `=1.87`.
 - **filelock moves from 4.2.4 to 4.3.0, platformdirs to 4.14.8 and websockets from 16.1.1
   to 17.4 in every lock that pins each, and `pyproject.toml` excludes torch 2.14.x,
