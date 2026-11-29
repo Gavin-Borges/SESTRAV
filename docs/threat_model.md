@@ -28,6 +28,25 @@ image carries the config file, but its `--server.address=0.0.0.0` flag outranks
 it), and `docker-compose.yml` publishes their ports on the host's `127.0.0.1`
 only.
 
+**Added 2026-11-29: loopback binding does not stop DNS rebinding.** Binding
+`127.0.0.1` stops other hosts from connecting, but not a web page the local user
+visits. If that page's own name is re-pointed at `127.0.0.1` (DNS rebinding),
+the browser connects to the loopback port and sends that name as the `Host`
+header. Measured on loopback with streamlit 1.66.1: with `server.allowedHosts`
+empty, streamlit's default, a WebSocket handshake shaped that way was accepted,
+given a session and sent the script's output; that a browser completes such an
+attack is inference. `app/.streamlit/config.toml` now sets
+`server.allowedHosts = ["localhost", "127.0.0.1"]`, and the same handshake is
+refused with HTTP 403 while `localhost` and `127.0.0.1` still connect. The
+option exists from streamlit 1.61.0, the `[demo]` floor in `pyproject.toml`. It
+covers the WebSocket only: the demo's HTTP routes (the page itself and its
+health endpoint, for example) check no `Host` and stay readable by such a page,
+though no session runs over them, and the WebSocket of a page served from
+`localhost` on another port is still accepted. The demo image reads the same
+list, so a browser that reaches the container by any other name gets no session
+unless `--server.allowedHosts` replaces it. The FastAPI service has no `Host`
+check in this tree; that is left to a separate change.
+
 ## 2. Security requirements
 
 1. **Integrity of inputs/outputs.** Untrusted input files (FASTA/CSV/YAML) must
@@ -63,6 +82,7 @@ only.
 | T5 | **Information disclosure** - secret/PII leak | No credential store; `pii_scan.yml` has two halves: a diff-scoped pre-merge gate over added lines, and a content-scoped weekly sweep that checks tracked CONTENT for workstation absolute paths and for AI-footprint files. The sweep fetches `refs/heads/main`, `refs/heads/release/*` and `refs/tags/*`, so it reaches main, the release branches and every tag, not every published branch; its AI-footprint list mirrors the AI-assistant, session-state and prompt entries of `BLOCKED_PATTERNS` in `scripts/hooks/pre-commit` and its exemptions mirror that hook's `PATH_SCAN_EXEMPT`, but it does not carry the hook's credential-file entries (`.key`, `.pem`, `.p12`, `.pfx`, `.env`). The sweep is a detection control: it prevents and detects the next leak, it does not un-publish one that is already public; `.gitignore` catch-alls for key/cert/db files | `.github/workflows/pii_scan.yml`; `scripts/hooks/pre-commit`; `SECURITY.md` (PII/PHI section) |
 | T6 | **Spoofing/Tampering** - tampered release | SHA-256 integrity manifests today; cryptographic signing of releases/tags (in progress, see `ROADMAP.md`) | `src/release_bundle.py`; `SECURITY.md` |
 | T7 | **Information disclosure** - accidental network exposure of the optional service | `python api/main.py` binds `127.0.0.1`; `streamlit run app/demo.py` binds `127.0.0.1` from any working directory through the tracked `app/.streamlit/config.toml`, which streamlit reads beside the script and which also sets `client.showErrorDetails = "none"`, `browser.gatherUsageStats = false` and `server.showEmailPrompt = false`; a command-line flag or `STREAMLIT_SERVER_ADDRESS` overrides that file; Docker Compose publishes both ports on the host's `127.0.0.1` only | `app/.streamlit/config.toml`; `tests/test_streamlit_config_binds_loopback.py`; `api/main.py`; `docker-compose.yml` |
+| T8 | **Spoofing/Information disclosure** - a web page the local user visits reaches a loopback-bound service by DNS rebinding (section 1) | Demo: `server.allowedHosts = ["localhost", "127.0.0.1"]` in `app/.streamlit/config.toml` refuses the session WebSocket for any other `Host` (streamlit 1.61.0 or later, the `[demo]` floor); the demo's HTTP routes check no `Host`. FastAPI service: no `Host` check in this tree, left to a separate change | `app/.streamlit/config.toml`; `tests/test_streamlit_config_binds_loopback.py`; `pyproject.toml` |
 
 ## 5. Residual risks (accepted)
 

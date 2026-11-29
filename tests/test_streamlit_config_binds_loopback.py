@@ -4,8 +4,15 @@ With server.address unset, streamlit 1.66.1 (the pin in
 environments/requirements-demo.txt) binds the dual-stack wildcard "::", or
 0.0.0.0 where IPv6 is unavailable, and either accepts connections on every
 interface. docs/threat_model.md (section 1 and T7) rests on this file setting
-the address to 127.0.0.1, so these tests fail if that value, or any of the
-three quieter settings beside it, moves.
+the address to 127.0.0.1, so these tests fail if that value, the Host
+allow-list or any of the three quieter settings beside them, moves.
+
+Binding loopback does not stop a web page the local user visits whose own name
+is re-pointed at 127.0.0.1 (DNS rebinding). server.allowedHosts, which streamlit
+added in 1.61.0, lets only the listed Host names open the WebSocket every
+session runs over, so the pin is the exact list: an empty list (streamlit's
+default) or "*" would admit a rebound page again, and each added name is one
+more name a rebound page could carry.
 
 Streamlit 1.66.1 reads config.toml from ~/.streamlit, then from .streamlit/ in
 the working directory, then from .streamlit/ beside the main script, and a
@@ -21,6 +28,8 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEMO_SCRIPT = REPO_ROOT / "app" / "demo.py"
@@ -28,6 +37,7 @@ SCRIPT_LEVEL_CONFIG = DEMO_SCRIPT.parent / ".streamlit" / "config.toml"
 
 EXPECTED = {
     ("server", "address"): "127.0.0.1",
+    ("server", "allowedHosts"): ["localhost", "127.0.0.1"],
     ("server", "showEmailPrompt"): False,
     ("client", "showErrorDetails"): "none",
     ("browser", "gatherUsageStats"): False,
@@ -55,20 +65,25 @@ def test_config_beside_the_demo_script_binds_loopback_and_stays_quiet() -> None:
     assert not problems, problems
 
 
-_GOOD = (
-    '[server]\naddress = "127.0.0.1"\nshowEmailPrompt = false\n'
-    '[client]\nshowErrorDetails = "none"\n'
-    "[browser]\ngatherUsageStats = false\n"
-)
+_HOSTS = 'allowedHosts = ["localhost", "127.0.0.1"]\n'
+_SERVER = '[server]\naddress = "127.0.0.1"\n' + _HOSTS + "showEmailPrompt = false\n"
+_GOOD = _SERVER + '[client]\nshowErrorDetails = "none"\n' + "[browser]\ngatherUsageStats = false\n"
 
 
 @pytest.mark.parametrize(
     ("label", "text"),
     [
-        ("all interfaces, IPv4", _GOOD.replace('"127.0.0.1"', '"0.0.0.0"')),
-        ("all interfaces, dual-stack", _GOOD.replace('"127.0.0.1"', '"::"')),
+        ("all interfaces, IPv4", _GOOD.replace('address = "127.0.0.1"', 'address = "0.0.0.0"')),
+        ("all interfaces, dual-stack", _GOOD.replace('address = "127.0.0.1"', 'address = "::"')),
         ("address absent", _GOOD.replace('address = "127.0.0.1"\n', "")),
-        ("server table absent", _GOOD.replace('[server]\naddress = "127.0.0.1"\nshowEmailPrompt = false\n', "")),
+        ("server table absent", _GOOD.replace(_SERVER, "")),
+        ("host allow-list absent", _GOOD.replace(_HOSTS, "")),
+        ("host allow-list empty", _GOOD.replace(_HOSTS, "allowedHosts = []\n")),
+        ("host allow-list wildcard", _GOOD.replace(_HOSTS, 'allowedHosts = ["*"]\n')),
+        (
+            "host allow-list with a non-loopback name",
+            _GOOD.replace(_HOSTS, 'allowedHosts = ["localhost", "127.0.0.1", "demo.example"]\n'),
+        ),
         ("email prompt on", _GOOD.replace("showEmailPrompt = false", "showEmailPrompt = true")),
         ("email prompt absent", _GOOD.replace("showEmailPrompt = false\n", "")),
         ("email prompt flag as a string", _GOOD.replace("showEmailPrompt = false", 'showEmailPrompt = "false"')),
@@ -85,3 +100,45 @@ def test_the_check_rejects_each_weakened_setting(label: str, text: str) -> None:
 
 def test_the_check_accepts_the_expected_settings() -> None:
     assert _violations(_GOOD) == []
+
+
+# Every streamlit release from 1.54.0 (the [demo] floor before 2026-11-29) to
+# 1.60.0. Each tag's lib/streamlit/config.py was read and none defines
+# server.allowedHosts, which 1.61.0's does; such a release ignores the key, so
+# the [demo] extra in pyproject.toml must admit none of them.
+RELEASES_WITHOUT_ALLOWED_HOSTS = (
+    "1.54.0",
+    "1.55.0",
+    "1.56.0",
+    "1.57.0",
+    "1.58.0",
+    "1.59.0",
+    "1.59.1",
+    "1.59.2",
+    "1.60.0",
+)
+
+
+def _admitted_without_allowed_hosts(requirement: str) -> list[str]:
+    spec = Requirement(requirement).specifier
+    return [v for v in RELEASES_WITHOUT_ALLOWED_HOSTS if spec.contains(v, prereleases=True)]
+
+
+def test_the_demo_extra_admits_no_streamlit_that_ignores_allowed_hosts() -> None:
+    data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    demo = data["project"]["optional-dependencies"]["demo"]
+    streamlit = [r for r in demo if canonicalize_name(Requirement(r).name) == "streamlit"]
+    assert len(streamlit) == 1, streamlit
+    assert _admitted_without_allowed_hosts(streamlit[0]) == [], streamlit[0]
+
+
+@pytest.mark.parametrize(
+    "requirement",
+    ["streamlit>=1.54.0", "streamlit>=1.60.0", "streamlit>=1.54.0,!=1.60.0", "streamlit"],
+)
+def test_the_floor_check_rejects_each_weakened_floor(requirement: str) -> None:
+    assert _admitted_without_allowed_hosts(requirement), requirement
+
+
+def test_the_floor_check_accepts_the_expected_floor() -> None:
+    assert _admitted_without_allowed_hosts("streamlit>=1.61.0") == []

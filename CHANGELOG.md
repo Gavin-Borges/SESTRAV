@@ -17,6 +17,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **The demo's WebSocket now refuses any `Host` other than `localhost` and `127.0.0.1`, so
+  a web page re-pointed at loopback by DNS rebinding no longer gets a demo session.**
+  Binding `127.0.0.1` keeps other hosts out but not a page the local user visits: once the
+  page's own name resolves to `127.0.0.1`, the browser connects to the loopback port with
+  that name as `Host` and the page's origin as `Origin`, and with `server.allowedHosts`
+  empty, streamlit's default, streamlit accepts the WebSocket that every session runs
+  over. Measured on loopback with streamlit 1.66.1 (the demo lock's pin), from exports of
+  the previous tree and of this one, launching `streamlit run app/demo.py`: a handshake
+  shaped that way got 101 on the previous tree, and with a probe script beside its config
+  a session and the script's output; with this change it got HTTP 403, as did the same
+  `Host` with no `Origin` and a `Host` of `[::1]`, of a LAN-style address (`192.0.2.10`)
+  or of a service name (`demo`), while `localhost` and `127.0.0.1`, with a matching
+  `Origin` or none, still got 101 (with a matching `Origin` and the probe script, a
+  session and its output too). That a browser completes such an attack was not measured.
+  `app/.streamlit/config.toml` now sets
+  `server.allowedHosts = ["localhost", "127.0.0.1"]`. It covers the WebSocket only: the
+  HTTP routes still answered 200 to a foreign `Host`, and a page served from `localhost`
+  on another port still passes (an `Origin` of `http://localhost:3000` got 101). A
+  `--server.allowedHosts` flag replaces the list. `Dockerfile.demo`'s CMD flags do not set
+  it, so the container enforces it too: a browser that opens the demo as `localhost` or
+  `127.0.0.1` is unaffected, and one that reaches it by any other name loads the page but
+  gets no session (read from the files; no image was built). streamlit added the option in
+  1.61.0, per its tagged `lib/streamlit/config.py` (absent from 1.54.0 to 1.60.0);
+  launched from a throwaway install of each wheel over the demo lock's other packages,
+  1.61.0 refused the rebinding handshake and 1.60.0 logged that `server.allowedHosts` "is
+  not a valid config option" and accepted it. So the `[demo]` floor in `pyproject.toml`
+  rises from 1.54.0 to 1.61.0; the demo lock already pins 1.66.1 and does not change.
+  `tests/test_streamlit_config_binds_loopback.py` pins the list, with weakened copies
+  (absent, empty, `"*"`, an extra name), and fails if the floor admits any release from
+  1.54.0 to 1.60.0. `docs/threat_model.md` gains a dated paragraph and a T8 row.
+  `SECURITY.md`'s websockets risk acceptance (GHSA-6m5v-9gmr-5665) gains a dated note: the
+  advisory's frame pattern is not reachable from a page, by inference from the browser's
+  WebSocket API and not measured, and the acceptance, its expiry and its re-review
+  triggers do not change. The FastAPI service is not changed here.
 - **A bare `streamlit run app/demo.py` binds loopback from any working directory, and
   `docs/threat_model.md` no longer says that it always did.** With `server.address` unset,
   streamlit 1.66.1, the demo lock's pin, binds the dual-stack wildcard `::`, or `0.0.0.0`

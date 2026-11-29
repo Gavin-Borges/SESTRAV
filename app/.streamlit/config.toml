@@ -10,11 +10,24 @@
 # Command-line flags and STREAMLIT_* environment variables override it.
 # Dockerfile.demo copies app/, so the demo image carries this file, but its CMD
 # flags set server.address, server.headless and browser.gatherUsageStats, which
-# outrank it; of the values below only client.showErrorDetails changes there.
-# tests/test_streamlit_config_binds_loopback.py pins the four values below.
+# outrank it; of the values below only client.showErrorDetails and
+# server.allowedHosts change its behaviour there.
+# tests/test_streamlit_config_binds_loopback.py pins the five values below.
 
 [server]
 address = "127.0.0.1"
+# The Host names that may open the WebSocket (/_stcore/stream) every session
+# runs over; the port in the Host header is ignored. Binding 127.0.0.1 stops
+# other hosts, but not a web page the local user visits whose own name is
+# re-pointed at 127.0.0.1 (DNS rebinding): its WebSocket arrives with that name
+# as Host, and with this list empty, streamlit's default, it is accepted. With
+# this list it is refused (HTTP 403). The HTTP routes check no Host either way.
+# streamlit added the option in 1.61.0, the [demo] floor in pyproject.toml; an
+# older release ignores the key. The demo image reads it too, since its CMD
+# flags do not set it: a browser that reaches the container by any other name
+# (a LAN address, a hostname, a reverse proxy, another container) loads the
+# page but gets no session unless --server.allowedHosts replaces this list.
+allowedHosts = ["localhost", "127.0.0.1"]
 # false: skip the terminal prompt for an email address that streamlit shows
 # when server.headless is false (its default except on a Linux or BSD host with
 # no display) and ~/.streamlit/credentials.toml does not exist. An address

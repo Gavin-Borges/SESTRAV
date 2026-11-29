@@ -676,6 +676,28 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     17.4 caps fragments only in websockets' own asyncio, sync, trio and legacy assemblers,
     so the lift takes the pin out of the advisory's range but does not bound memory in
     this path, and no uvicorn release or advisory addresses it as of 2026-11-28.
+    **Added 2026-11-29 (UTC), on DNS rebinding:** loopback-only exposure keeps other hosts
+    out, but not a web page the local user visits. If that page's own name is re-pointed
+    at `127.0.0.1` (DNS rebinding), the browser opens the demo's WebSocket on the loopback
+    port with that name in both its `Host` and its `Origin` header, and with
+    `server.allowedHosts` empty, streamlit's default, streamlit accepts it. Measured on
+    loopback with streamlit 1.66.1: a handshake shaped that way got 101 and a session.
+    That a browser completes such an attack was not measured. The advisory's frame pattern
+    is not reachable from such a page, by inference from the browser API and not measured:
+    a page's `WebSocket` API sends whole messages, the browser chooses the framing and
+    finishes every message it starts, and a page cannot set the `Upgrade` header with
+    `fetch`, so it cannot send an endless run of empty non-final continuation frames. The
+    change that adds this note sets `server.allowedHosts = ["localhost", "127.0.0.1"]` in
+    `app/.streamlit/config.toml`; with it the same handshake got HTTP 403, while
+    handshakes whose `Host` names `localhost` or `127.0.0.1`, with a matching `Origin` or
+    none, still got 101. The demo image reads the list too, since its CMD flags do not set
+    it. It needs streamlit 1.61.0 or later, now the `[demo]` floor in `pyproject.toml`,
+    and it covers the WebSocket only: streamlit's HTTP routes check no `Host`, and a page
+    served from `localhost` on another port still passes. So the Severity bullet's "from
+    any client that sends no Origin header" now holds for a client whose `Host` header
+    names `localhost` or `127.0.0.1`; a local process that is not a browser sets its own
+    `Host`, so it is still admitted. The acceptance, its expiry and its re-review triggers
+    do not change.
   - **Suppression:** none. There is no Dependabot alert to dismiss, and
     `environments/accepted_advisories.toml` gains no entry. If pip-audit reports the
     advisory against `environments/requirements-demo.txt`, the all-locks step
