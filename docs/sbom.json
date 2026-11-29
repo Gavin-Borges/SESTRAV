@@ -2,7 +2,7 @@
   {
     "License": "MIT License",
     "Name": "ConfigArgParse",
-    "Version": "1.7.5"
+    "Version": "1.10.2"
   },
   {
     "License": "BSD-3-Clause",
@@ -162,7 +162,7 @@
   {
     "License": "MIT",
     "Name": "fastapi",
-    "Version": "0.143.2"
+    "Version": "0.163.2"
   },
   {
     "License": "BSD License",
@@ -392,7 +392,7 @@
   {
     "License": "Apache-2.0",
     "Name": "opentelemetry-api",
-    "Version": "1.45.1"
+    "Version": "1.45.2"
   },
   {
     "License": "Apache Software License; BSD License",
@@ -437,12 +437,12 @@
   {
     "License": "MIT",
     "Name": "pydantic",
-    "Version": "2.14.1"
+    "Version": "2.14.4"
   },
   {
     "License": "MIT",
     "Name": "pydantic_core",
-    "Version": "2.50.1"
+    "Version": "2.50.5"
   },
   {
     "License": "MIT",

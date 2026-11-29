@@ -472,6 +472,102 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
   - **Re-review trigger:** if any wrapper begins accepting subprocess arguments from
     untrusted/remote input, or switches to `shell=True`.
 
+- **fastapi denial of service via quadratic processing of request parameters
+  (GHSA-f56c-v883-vx8r):** **RESOLVED on 2026-11-28 (UTC) - no longer risk-accepted.** The
+  acceptance lapsed by its first condition, before its 2026-12-01T20:24:47Z hard expiry:
+  `requirements.txt`, `environments/requirements.lock`, `environments/requirements-api.txt`
+  and `environments/requirements-demo.txt`, the only tracked locks that pin fastapi, pin
+  0.163.2, the advisory's patched version, and the `[dev]`, `[api]` and `[demo]` extras in
+  `pyproject.toml` declare `fastapi>=0.163.2`. The entry is kept as the record of the
+  acceptance, as its own expiry clause asks.
+  Risk-accepted on 2026-11-22 (UTC) by maintainer decision, until
+  `main` pins fastapi 0.163.2 or later in every tracked lock that pins it and every fastapi
+  floor in its `pyproject.toml` requires at least 0.163.2, or until 2026-12-01T20:24:47Z,
+  whichever comes first. Per the advisory, fastapi `>=0.123.2,<0.163.2` "could perform
+  excessive CPU work when extracting request parameters", and requests containing many
+  parameters could block a worker's event loop. It lists three affected scenarios: in
+  `>=0.123.2,<0.157.0`, endpoints declaring query or header parameters; in
+  `>=0.157.0,<0.163.2`, endpoints using Pydantic models for query or header parameters; and
+  across the whole range, endpoints accepting form data through `Form()` or `File()`.
+  - **Identifiers:** `GHSA-f56c-v883-vx8r`, a repository advisory on `fastapi/fastapi`
+    published 2026-11-17 (UTC), with no CVE id. On 2026-11-22 GitHub's global advisory
+    database returned 404 for it, this repository had no Dependabot alert for fastapi, and
+    pip-audit, run against the OSV feed on every tracked lock, reported nothing against
+    fastapi 0.143.2, so neither Dependabot nor pip-audit reported it then.
+  - **Scope:** fastapi 0.143.2, inside the first affected range, as pinned on `main` on
+    2026-11-22 (UTC) in `requirements.txt`, `environments/requirements.lock`,
+    `environments/requirements-api.txt` and `environments/requirements-demo.txt`, the only
+    tracked locks that pin fastapi. `requirements.in`, `environments/requirements-api.in` and
+    `environments/requirements-demo.in` name the same version, and the `[dev]`, `[api]` and
+    `[demo]` extras in `pyproject.toml` declare `fastapi>=0.133.0`, a floor that admits
+    affected releases. The advisory gives 0.163.2 as the patched version.
+  - **Severity:** High (per the advisory, CVSS 3.1 7.5,
+    `AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H`). Not reachable in SESTRAV as measured on 2026-11-22
+    (UTC). The only FastAPI application in the tracked tree is `app` in `api/main.py`.
+    Imported with the locked fastapi 0.143.2 and starlette 1.3.1, its five routes
+    (`GET /health`, `GET /ready`, `POST /score`, `GET /model-card` and `GET /provenance`)
+    declare no query, header, cookie, form or file parameter, and neither the app nor any
+    route declares a dependency: `/ready` takes only an injected `Response`, and `/score`
+    takes one Pydantic model, read as a JSON body. The four routes FastAPI adds by default
+    (`/openapi.json`, `/docs`, `/docs/oauth2-redirect` and `/redoc`) are plain Starlette
+    routes whose handlers take only the request. In fastapi 0.143.2 the quadratic steps are
+    two loops in `fastapi/dependencies/utils.py`, one in `request_params_to_args`, for query
+    and header parameters, and one in `_extract_form_body`, for form data, each calling
+    `getlist`, itself a scan of every received item, once for each received key that matches
+    no declared parameter. `request_params_to_args` returns before its loop when an endpoint
+    declares no parameter of the kind being extracted. On every request for which FastAPI runs
+    `solve_dependencies` for one of the five routes, Starlette still parses the query string
+    and cookies and copies the headers, but without rescanning any of them per key. And
+    `_extract_form_body` runs only on a body that `fastapi/routing.py` has parsed as a form,
+    which it does only for an endpoint with a `Form()` or `File()` body parameter, including
+    one FastAPI infers from an `UploadFile` annotation. The demo image installs
+    `environments/requirements-demo.txt` but runs `streamlit run app/demo.py`. streamlit
+    1.66.1 serves it through its own Starlette application on uvicorn and imports no fastapi;
+    `app/demo.py` imports neither fastapi nor starlette and defines no FastAPI, Starlette or
+    `st.App` application object, which `streamlit run` would otherwise serve in place of the
+    script. The CLI image (`Dockerfile`, the image `.github/workflows/docker.yml` publishes on
+    version tags) and `singularity.def` install `environments/requirements.lock`, and so
+    fastapi 0.143.2, but run `sestrav` and `pipeline.py` and copy no `api/` directory.
+  - **Mitigation:** none is claimed. The advisory's workaround is request and rate limits at
+    a reverse proxy or cloud provider, which it says "do not guarantee protection".
+    `Dockerfile.api` starts `uvicorn` directly, with one worker, and `docker-compose.yml`
+    defines no proxy in front of it; the advisory says deployments "exposing Uvicorn directly
+    without equivalent limits can experience greater impact". `docker-compose.yml` publishes
+    the API port on the host's loopback address only, which narrows who can connect but is
+    not a request limit. uvicorn's own default request limits were not measured, so this
+    entry claims no limit-based mitigation and rests on non-reachability alone. All four
+    locks pin starlette 1.3.1, and the advisory says starlette `>=1.3.1` limits form fields
+    by default but "does not fix FastAPI's quadratic processing or mitigate the query/header
+    cases".
+  - **What would make it reachable:** a route `app` serves, or any application a deployer
+    builds on an affected fastapi release, that declares, directly or through a dependency,
+    either a query or header parameter on a release below 0.157.0 (including a plain scalar
+    parameter not named in the path, which FastAPI reads from the query string) or a Pydantic
+    model used as a query or header parameter on any affected release, or that accepts form
+    data through `Form()` or `File()`, including a parameter annotated `UploadFile`, which
+    FastAPI reads as `File()`.
+  - **Suppression:** none. There is no Dependabot alert to dismiss, and
+    `environments/accepted_advisories.toml` gains no entry. If pip-audit reports the
+    advisory against `environments/requirements.lock`, the `pip-audit` job's
+    `Fail on unaccepted lockfile advisories` step fails until an entry naming the reported id
+    and pointing back here is added. The all-locks step (`tools/audit_all_locks.py`) would
+    then report it against the other three locks too; that step is `continue-on-error` as of
+    2026-11-22, and once it blocks, each of those locks needs its own entry with a `lock`
+    field. If Dependabot alerts on it, dismiss each alert with a reason and a comment citing
+    this entry.
+  - **Expiry and re-review trigger:** this acceptance lapses when `main` pins fastapi 0.163.2
+    or later in every tracked lock that pins it and every fastapi floor in its
+    `pyproject.toml` requires at least 0.163.2, or at 2026-12-01T20:24:47Z, 14 days after the
+    advisory's publication, whichever comes first, and it does not renew without a new dated
+    maintainer decision. When it lapses, mark it resolved or expired here rather than
+    deleting it. Re-review at once if a tracked lock comes to pin an affected fastapi release
+    other than 0.143.2; if `app` or any route it serves declares a dependency, or a route
+    declares a parameter other than one JSON body model or an object FastAPI injects
+    (`Request`, `Response`, `BackgroundTasks`, `SecurityScopes`, `HTTPConnection` or
+    `WebSocket`); if another FastAPI application is added to the tracked tree; if GitHub's
+    advisory database or OSV imports the advisory, or Dependabot or pip-audit reports it; or
+    if the advisory's affected or patched versions change.
+
 - **MCP SDK transport vulnerabilities (session hijacking / origin validation):**
   Risk-accepted. The `mcp` package is pulled in transitively as a dev/CI dependency of
   `semgrep`; it is not an application dependency and no MCP server transport is ever
@@ -529,6 +625,65 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     advisory, if tracked code starts calling `anyio.run_process()` or
     `anyio.open_process()`, or if a package these locks pin starts passing either one a
     single `PathLike` command.
+
+- **websockets: unbounded empty fragments can exhaust process memory
+  (GHSA-6m5v-9gmr-5665):** Risk-accepted on 2026-11-28 (UTC) by maintainer
+  decision, for loopback-only deployment of the demo, until 2026-12-13T13:42:23Z; it does
+  NOT lapse when websockets 17.4 lands. Per the advisory, an attacker who can establish a
+  WebSocket connection to a server can start a fragmented message and then send valid
+  zero-length, non-final continuation frames indefinitely, which a server awaiting the whole
+  message buffers without limit; it names websockets' asyncio, sync, trio and legacy
+  implementations.
+  - **Identifiers:** `GHSA-6m5v-9gmr-5665`, a repository advisory on
+    `python-websockets/websockets` published 2026-10-30T13:42:23Z, with no CVE id. Counted
+    from publication, its 30-day target is 2026-11-29T13:42:23Z. On 2026-11-28 GitHub's
+    global advisory database returned 404 for it; this repository had no Dependabot alert
+    for websockets, although its dependency graph lists websockets 16.1.1; and pip-audit,
+    run against the OSV feed on every tracked lock, reported no finding against
+    `environments/requirements-demo.txt`. So neither Dependabot nor pip-audit reported it.
+  - **Scope:** websockets 16.1.1, inside the affected range `<17.4`, as pinned on `main` on
+    2026-11-28 (UTC) in `environments/requirements-demo.txt`, the only tracked lock that
+    pins websockets. It arrives through streamlit; no `pyproject.toml` extra and no
+    `requirements*.in` file names it. The advisory gives 17.4 as the patched version.
+  - **Severity:** Medium (per the advisory, CVSS 3.1 5.3,
+    `AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L`). Reachable on the demo's path. The demo image
+    runs `streamlit run app/demo.py`, and streamlit 1.66.1 serves it on uvicorn 0.54.0 with
+    uvicorn's websockets-sansio protocol, which streamlit selects for every uvicorn release
+    from 0.44.0. That protocol uses websockets' sans-I/O parser, where zero-length non-final
+    continuation frames never reduce the size budget, and assembles fragments in its own
+    list with no frame limit: the message-size limit uvicorn passes to that parser
+    (streamlit's `server.maxMessageSize`) bounds payload bytes, not the number of empty
+    continuation frames. With the configuration `main` ships, streamlit accepts a
+    connection to `/_stcore/stream` from any client that sends no Origin header.
+  - **Mitigation:** none bounds the frames; the acceptance rests on loopback-only exposure.
+    `docker-compose.yml` publishes the demo on the host's loopback address only (containers
+    on its `sestrav_net` network can still reach it). The image listens on 0.0.0.0, so a
+    plain `docker run -p 8501:8501` exposes every host interface,
+    and a local `streamlit run app/demo.py` on `main` binds every interface unless the
+    user's own Streamlit configuration sets `server.address`; the tracked tree carries no
+    Streamlit configuration file. To stay inside this acceptance, run
+    `streamlit run app/demo.py --server.address=127.0.0.1`, or publish the image with
+    `docker run -p 127.0.0.1:8501:8501`. Lifting websockets to 17.4 does not end the exposure:
+    17.4 caps fragments only in websockets' own asyncio, sync, trio and legacy assemblers,
+    so the lift takes the pin out of the advisory's range but does not bound memory in
+    this path, and no uvicorn release or advisory addresses it as of 2026-11-28.
+  - **Suppression:** none. There is no Dependabot alert to dismiss, and
+    `environments/accepted_advisories.toml` gains no entry. If pip-audit reports the
+    advisory against `environments/requirements-demo.txt`, the all-locks step
+    (`tools/audit_all_locks.py`) reports it; that step is `continue-on-error` as of
+    2026-11-28, and once it blocks, the lock needs an entry naming the reported id, with
+    `lock = "environments/requirements-demo.txt"`, pointing back here.
+  - **Expiry and re-review trigger:** this acceptance lapses at 2026-12-13T13:42:23Z, 14
+    days after its 30-day target, and does not renew without a new dated maintainer
+    decision; it does NOT lapse when websockets 17.4 lands. When it lapses, mark it
+    resolved or expired here rather than deleting it. Re-review weekly, and at once if
+    uvicorn bounds fragment assembly in its websockets-sansio protocol, if a websockets
+    release bounds empty continuation frames in
+    its sans-I/O `Protocol`, if streamlit stops selecting that protocol, if the demo is
+    published beyond loopback, if a tracked lock other than
+    `environments/requirements-demo.txt` comes to pin websockets, if GitHub's advisory
+    database or OSV imports the advisory, if Dependabot or pip-audit reports it, or if the
+    advisory's affected or patched versions change.
 
 - **Strict Warning Enforcement (`-W error` bypass) for PyTorch Ecosystem:**
   Risk-accepted. OpenSSF Silver requires strict compiler/linter warnings to be enabled and addressed.

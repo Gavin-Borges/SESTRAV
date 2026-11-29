@@ -1,6 +1,6 @@
 | Name                                  | Version     | License                                                                                             |
 |---------------------------------------|-------------|-----------------------------------------------------------------------------------------------------|
-| ConfigArgParse                        | 1.7.5       | MIT License                                                                                         |
+| ConfigArgParse                        | 1.10.2      | MIT License                                                                                         |
 | GitPython                             | 3.2.1       | BSD-3-Clause                                                                                        |
 | Jinja2                                | 3.1.6       | BSD License                                                                                         |
 | MarkupSafe                            | 3.0.3       | BSD-3-Clause                                                                                        |
@@ -32,7 +32,7 @@
 | docutils                              | 0.22.4      | BSD License; GNU General Public License (GPL); Public Domain                                        |
 | dpath                                 | 2.2.0       | MIT License                                                                                         |
 | et_xmlfile                            | 2.0.0       | MIT License                                                                                         |
-| fastapi                               | 0.143.2     | MIT                                                                                                 |
+| fastapi                               | 0.163.2     | MIT                                                                                                 |
 | fastjsonschema                        | 2.22.1      | BSD License                                                                                         |
 | filelock                              | 4.2.4       | MIT                                                                                                 |
 | fonttools                             | 4.63.0      | MIT                                                                                                 |
@@ -279,7 +279,7 @@
 | nvidia-nvshmem-cu13                   | 3.4.5       | LicenseRef-NVIDIA-Proprietary                                                                       |
 | nvidia-nvtx                           | 13.0.85     | Other/Proprietary License                                                                           |
 | openpyxl                              | 3.1.5       | MIT License                                                                                         |
-| opentelemetry-api                     | 1.45.1      | Apache-2.0                                                                                          |
+| opentelemetry-api                     | 1.45.2      | Apache-2.0                                                                                          |
 | packaging                             | 25.0        | Apache Software License; BSD License                                                                |
 | pandas                                | 3.0.3       | BSD License                                                                                         |
 | pillow                                | 13.0.0      | MIT-CMU                                                                                             |
@@ -288,8 +288,8 @@
 | propcache                             | 0.5.2       | Apache Software License                                                                             |
 | psutil                                | 7.2.2       | BSD-3-Clause                                                                                        |
 | pyahocorasick                         | 2.3.1       | BSD-3-Clause and Public-Domain                                                                      |
-| pydantic                              | 2.14.1      | MIT                                                                                                 |
-| pydantic_core                         | 2.50.1      | MIT                                                                                                 |
+| pydantic                              | 2.14.4      | MIT                                                                                                 |
+| pydantic_core                         | 2.50.5      | MIT                                                                                                 |
 | pyparsing                             | 3.3.2       | MIT                                                                                                 |
 | pytest                                | 9.1.1       | MIT                                                                                                 |
 | python-dateutil                       | 2.9.0.post0 | Apache Software License; BSD License                                                                |
