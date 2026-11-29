@@ -32,21 +32,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `Origin` or none, still got 101 (with a matching `Origin` and the probe script, a
   session and its output too). That a browser completes such an attack was not measured.
   `app/.streamlit/config.toml` now sets
-  `server.allowedHosts = ["localhost", "127.0.0.1"]`. It covers the WebSocket only: the
-  HTTP routes still answered 200 to a foreign `Host`, and a page served from `localhost`
-  on another port still passes (an `Origin` of `http://localhost:3000` got 101). A
-  `--server.allowedHosts` flag replaces the list. `Dockerfile.demo`'s CMD flags do not set
+  `server.allowedHosts = ["localhost", "127.0.0.1"]`. In streamlit 1.66.1 it covers the
+  WebSocket only: `/`, `/_stcore/health` and `/_stcore/host-config` still answered 200 to
+  a foreign `Host`, and with `server.scriptHealthCheckEnabled` off (its default) no HTTP
+  route runs a session or the script. 1.67.0, which the `[demo]` floor admits, adds agent
+  API routes under `/_stcore/agent/`; with `server.enableAgentApi` on (off by default),
+  its interact and MCP routes run a session over HTTP and refuse a `Host` outside the
+  list. The WebSocket of a page whose origin streamlit allows is still accepted on any
+  port, such as one served from `localhost` (an `Origin` of `http://localhost:3000` got
+  101) or `127.0.0.1`. The list stops browsers only: a client that is not a browser, on
+  this host or on any host that can reach the port, sends whatever `Host` it likes. A
+  `--server.allowedHosts` flag, or the environment variable
+  `STREAMLIT_SERVER_ALLOWED_HOSTS` (space-separated) or
+  `STREAMLIT_RUN_SERVER_ALLOWEDHOSTS`, replaces the list.
+  `Dockerfile.demo`'s CMD flags do not set
   it, so the container enforces it too: a browser that opens the demo as `localhost` or
   `127.0.0.1` is unaffected, and one that reaches it by any other name loads the page but
   gets no session (read from the files; no image was built). streamlit added the option in
   1.61.0, per its tagged `lib/streamlit/config.py` (absent from 1.54.0 to 1.60.0);
-  launched from a throwaway install of each wheel over the demo lock's other packages,
-  1.61.0 refused the rebinding handshake and 1.60.0 logged that `server.allowedHosts` "is
+  launched from a throwaway `--target` install of each wheel, together with `toml` and
+  `blinker` (both releases import them; the demo lock does not carry them), ahead of the
+  demo lock's other packages and with `--global.developmentMode=false`, 1.61.0 refused
+  the rebinding handshake and 1.60.0 logged that `server.allowedHosts` "is
   not a valid config option" and accepted it. So the `[demo]` floor in `pyproject.toml`
   rises from 1.54.0 to 1.61.0; the demo lock already pins 1.66.1 and does not change.
   `tests/test_streamlit_config_binds_loopback.py` pins the list, with weakened copies
   (absent, empty, `"*"`, an extra name), and fails if the floor admits any release from
-  1.54.0 to 1.60.0. `docs/threat_model.md` gains a dated paragraph and a T8 row.
+  1.54.0 to 1.60.0. `docs/threat_model.md` gains a dated paragraph and a T8 row, and
+  its section 3 names a web page the local user's browser loads as untrusted.
   `SECURITY.md`'s websockets risk acceptance (GHSA-6m5v-9gmr-5665) gains a dated note: the
   advisory's frame pattern is not reachable from a page, by inference from the browser's
   WebSocket API and not measured, and the acceptance, its expiry and its re-review

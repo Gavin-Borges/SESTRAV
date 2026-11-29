@@ -692,11 +692,21 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     handshakes whose `Host` names `localhost` or `127.0.0.1`, with a matching `Origin` or
     none, still got 101. The demo image reads the list too, since its CMD flags do not set
     it. It needs streamlit 1.61.0 or later, now the `[demo]` floor in `pyproject.toml`,
-    and it covers the WebSocket only: streamlit's HTTP routes check no `Host`, and a page
-    served from `localhost` on another port still passes. So the Severity bullet's "from
+    and in streamlit 1.66.1, the demo lock's pin, it covers the WebSocket only: the HTTP
+    routes check no `Host` and, with `server.scriptHealthCheckEnabled` off (its default),
+    run neither a session nor the script. streamlit 1.67.0, which the floor admits, adds
+    agent API routes under `/_stcore/agent/`; with `server.enableAgentApi` on (off by
+    default), its interact and MCP routes run a session over HTTP and refuse a `Host`
+    outside the list. The WebSocket of a page whose origin streamlit allows is still
+    accepted on any port: one served from `localhost`, `127.0.0.1` or `0.0.0.0`, from the
+    hostname of a manually set `browser.serverAddress`, from the machine's internal or
+    external IP address, or from a `server.corsAllowedOrigins` entry, per streamlit
+    1.66.1's `is_url_from_allowed_origins`; with `server.enableCORS` off, any origin. So
+    the Severity bullet's "from
     any client that sends no Origin header" now holds for a client whose `Host` header
-    names `localhost` or `127.0.0.1`; a local process that is not a browser sets its own
-    `Host`, so it is still admitted. The acceptance, its expiry and its re-review triggers
+    names `localhost` or `127.0.0.1`. The list stops browsers only: a client that is not
+    a browser sets its own `Host`, so one on this host, or on any host that can reach
+    the port, is still admitted. The acceptance, its expiry and its re-review triggers
     do not change.
   - **Suppression:** none. There is no Dependabot alert to dismiss, and
     `environments/accepted_advisories.toml` gains no entry. If pip-audit reports the

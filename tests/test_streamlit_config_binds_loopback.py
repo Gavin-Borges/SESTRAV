@@ -3,7 +3,7 @@
 With server.address unset, streamlit 1.66.1 (the pin in
 environments/requirements-demo.txt) binds the dual-stack wildcard "::", or
 0.0.0.0 where IPv6 is unavailable, and either accepts connections on every
-interface. docs/threat_model.md (section 1 and T7) rests on this file setting
+interface. docs/threat_model.md (section 1, T7 and T8) rests on this file setting
 the address to 127.0.0.1, so these tests fail if that value, the Host
 allow-list or any of the three quieter settings beside them, moves.
 
@@ -12,7 +12,7 @@ is re-pointed at 127.0.0.1 (DNS rebinding). server.allowedHosts, which streamlit
 added in 1.61.0, lets only the listed Host names open the WebSocket every
 session runs over, so the pin is the exact list: an empty list (streamlit's
 default) or "*" would admit a rebound page again, and each added name is one
-more name a rebound page could carry.
+more name a rebound page could carry where an attacker controls its DNS.
 
 Streamlit 1.66.1 reads config.toml from ~/.streamlit, then from .streamlit/ in
 the working directory, then from .streamlit/ beside the main script, and a

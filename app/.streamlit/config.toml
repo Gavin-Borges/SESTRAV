@@ -21,12 +21,21 @@ address = "127.0.0.1"
 # other hosts, but not a web page the local user visits whose own name is
 # re-pointed at 127.0.0.1 (DNS rebinding): its WebSocket arrives with that name
 # as Host, and with this list empty, streamlit's default, it is accepted. With
-# this list it is refused (HTTP 403). The HTTP routes check no Host either way.
+# this list it is refused (HTTP 403). In streamlit 1.66.1, the demo lock's pin,
+# the HTTP routes check no Host and, with server.scriptHealthCheckEnabled off
+# (its default), run neither a session nor the script. 1.67.0 adds
+# agent API routes under /_stcore/agent/; with server.enableAgentApi on (off
+# by default), its interact and MCP routes run a session over HTTP and refuse
+# a Host outside this list. The list stops browsers only: a client that is
+# not a browser, on this host or on any host that can reach the port, sends
+# whatever Host it likes.
 # streamlit added the option in 1.61.0, the [demo] floor in pyproject.toml; an
 # older release ignores the key. The demo image reads it too, since its CMD
 # flags do not set it: a browser that reaches the container by any other name
 # (a LAN address, a hostname, a reverse proxy, another container) loads the
-# page but gets no session unless --server.allowedHosts replaces this list.
+# page but gets no session unless --server.allowedHosts, or the environment
+# variable STREAMLIT_SERVER_ALLOWED_HOSTS (space-separated) or
+# STREAMLIT_RUN_SERVER_ALLOWEDHOSTS, replaces this list.
 allowedHosts = ["localhost", "127.0.0.1"]
 # false: skip the terminal prompt for an email address that streamlit shows
 # when server.headless is false (its default except on a Linux or BSD host with
