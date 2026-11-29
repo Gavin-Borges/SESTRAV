@@ -658,11 +658,20 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
   - **Mitigation:** none bounds the frames; the acceptance rests on loopback-only exposure.
     `docker-compose.yml` publishes the demo on the host's loopback address only (containers
     on its `sestrav_net` network can still reach it). The image listens on 0.0.0.0, so a
-    plain `docker run -p 8501:8501` exposes every host interface,
-    and a local `streamlit run app/demo.py` on `main` binds every interface unless the
-    user's own Streamlit configuration sets `server.address`; the tracked tree carries no
-    Streamlit configuration file. To stay inside this acceptance, run
-    `streamlit run app/demo.py --server.address=127.0.0.1`, or publish the image with
+    plain `docker run -p 8501:8501` exposes every host interface. **Changed 2026-11-29
+    (UTC):** this bullet, as written on 2026-11-28, also said that a local
+    `streamlit run app/demo.py` on `main` binds every interface unless the user's own
+    Streamlit configuration sets `server.address`, and that the tracked tree carries no
+    Streamlit configuration file. The change that adds this note also adds
+    `app/.streamlit/config.toml`, which sets `server.address = "127.0.0.1"`. streamlit
+    reads it from beside the script, and its values win over those in the user's and the
+    working directory's config files, so in a checkout that has it a local
+    `streamlit run app/demo.py` binds 127.0.0.1 unless a `--server.address` flag, or a
+    `STREAMLIT_SERVER_ADDRESS` or `STREAMLIT_RUN_SERVER_ADDRESS` variable, names another
+    address. The image carries the file too, but its `--server.address=0.0.0.0` flag
+    outranks it. To stay inside this acceptance, run
+    `streamlit run app/demo.py --server.address=127.0.0.1`, which outranks the file and
+    both variables, or publish the image with
     `docker run -p 127.0.0.1:8501:8501`. Lifting websockets to 17.4 does not end the exposure:
     17.4 caps fragments only in websockets' own asyncio, sync, trio and legacy assemblers,
     so the lift takes the pin out of the advisory's range but does not bound memory in

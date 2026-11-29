@@ -46,6 +46,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the files; no image was built). `docker-compose.yml` already publishes the demo on the
   host's `127.0.0.1` only. `tests/test_streamlit_config_binds_loopback.py` fails if any of
   the four values moves, if the file is missing, or if `app/demo.py` moves away from it.
+- **`SECURITY.md`'s websockets risk acceptance (GHSA-6m5v-9gmr-5665) records that the
+  demo's local bind has changed.** Its Mitigation bullet said that on `main` a local
+  `streamlit run app/demo.py` binds every interface unless the user's own Streamlit
+  configuration sets `server.address`, and that the tracked tree carries no Streamlit
+  configuration file. A note dated 2026-11-29 replaces that sentence, records what it
+  said, and states what holds now: in a checkout that has `app/.streamlit/config.toml`,
+  the command binds `127.0.0.1` unless a `--server.address` flag,
+  `STREAMLIT_SERVER_ADDRESS` or `STREAMLIT_RUN_SERVER_ADDRESS` names another address. The
+  demo image still listens on `0.0.0.0`, and the acceptance, its expiry and its re-review
+  triggers are unchanged.
 - **The `pyproject.toml` biopython floor rises from 1.87 to 1.88, outside the range of
   biopython's own repository advisory GHSA-cxcq-r753-xf25 (high).** Per the advisory, a
   crafted NEXUS file parsed by a release before 1.88 can execute arbitrary Python through
