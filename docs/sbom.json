@@ -172,7 +172,7 @@
   {
     "License": "MIT",
     "Name": "filelock",
-    "Version": "4.2.4"
+    "Version": "4.3.0"
   },
   {
     "License": "MIT",
@@ -412,7 +412,7 @@
   {
     "License": "MIT",
     "Name": "platformdirs",
-    "Version": "4.11.3"
+    "Version": "4.14.8"
   },
   {
     "License": "MIT License",
