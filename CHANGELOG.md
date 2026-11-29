@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **The `pyproject.toml` biopython floor rises from 1.87 to 1.88, outside the range of
   biopython's own repository advisory GHSA-cxcq-r753-xf25 (high).** Per the advisory, a
   crafted NEXUS file parsed by a release before 1.88 can execute arbitrary Python through
-  `eval()`, and 1.88 is the fix; GitHub scores it CVSS 3.1 8.8. It carries no CVE id, and
+  `eval()`, 1.88 is the fix, and the score is CVSS 3.1 8.8. It carries no CVE id, and
   on 2026-11-26 GitHub's global advisory database returned 404 for it; pip-audit's feeds
   were not queried. No tracked Python file mentions Nexus. Every tracked lock that pins
   biopython (`requirements.txt`, `environments/requirements.lock`,
