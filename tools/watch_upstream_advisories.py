@@ -135,9 +135,15 @@ is UNDETERMINED, not IN_RANGE.
                 below-range-patched-above-pin: the pin is outside the range, yet a
                 patched version at or below the lower bound is on the pin's release line
                 and above the pin. Here, and only here, a patched clause that names no
-                fix is read too (`1.26.19 (backport)`, `2.2.2; 1.26.19`): every run of
-                ASCII letters, digits and `. ! + _ -` in it that is a PEP 440 version
-                once those punctuation marks are stripped from its ends.
+                fix is read too (`1.26.19 (backport)`, `2.2.2; 1.26.19`,
+                `urllib3-1.26.19`): every run of ASCII letters, digits and `. ! + _ -`
+                in it that is a PEP 440 version once those punctuation marks are
+                stripped from its ends, and every release number of two or more
+                components inside such a run (`1.26.19-lts` gives 1.26.19). A
+                one-component number inside a longer run is not read (`v2-lts`), nor
+                is a number glued to a name that ends in a digit and a dot
+                (`urllib3.1.26.19` reads as 3.1.26.19). A number read this way that
+                is no fix (a date, a CVE id) can only add doubt.
                 above-range-patched-unresolved: the pin is above an upper bound (`<`,
                 `<=`), the entry has a patched-versions text, and it does not resolve
                 the pin: `< 3.0` patched `3.2` does not clear 3.1, and a text naming no
@@ -161,8 +167,11 @@ forms `X`, `= X`, `== X` or `>= X` (a trailing `+` is ignored). A listed version
 below the range's lower bound (the highest `>=`, `>` or `=` bound; the fix read without
 its local label) resolves nothing, since it cannot be the fix for versions above it: it
 is set aside before the rules below are applied (the post-release test of the base
-release, above, still reads the whole list, and only ever keeps a pin open). A row that
-stays open after setting versions aside names them.
+release, above, still reads the whole list, and only ever keeps a pin open). A row the
+set-aside versions leave open names them. Rows the patched versions do not decide do not:
+single-version-equal, single-version-pin-below, pin-epoch-unproven, in-range for a range
+holding a clause other than a lower bound, a range no version satisfies, and a row the
+base-release test keeps open (its note says that instead).
 - ONE listed version is read as the first fixed release of the whole range, so it
   resolves every pin at or above it.
 - SEVERAL listed versions are read as fixes for several release lines (backports:
@@ -319,6 +328,10 @@ _BARE_VERSION_RE = re.compile(r"^v?[0-9][0-9A-Za-z.!+_-]*$")
 _PATCHED_CLAUSE_RE = re.compile(r"^(?:>=|==|=)?\s*([^\s,<>=!~]+?)\+?$")
 # A run of characters a version can be written with, inside a clause that is not one.
 _VERSION_RUN_RE = re.compile(r"[0-9A-Za-z.!+_-]+")
+# A release number of two or more components, wherever it stands inside such a run
+# (`urllib3-1.26.19`, `1.26.19-lts`). Never one component, so `CVE-2026-12345` and
+# `2024-01-05` give nothing here.
+_RELEASE_NUMBER_RE = re.compile(r"[0-9]+(?:\.[0-9]+)+")
 # PEP 508's distribution-name pattern. An advisory entry whose name fails it (free text,
 # such as a sentence naming the project) is matched by repository, never by name.
 _DIST_NAME_RE = re.compile(r"^([A-Z0-9]|[A-Z0-9][A-Z0-9._-]*[A-Z0-9])$", re.IGNORECASE)
@@ -561,19 +574,27 @@ def parse_patched(text: object) -> tuple[list[Version], int]:
 
 
 def versions_in_unusable_clauses(text: object) -> list[Version]:
-    """Every PEP 440 version written in a patched clause parse_patched cannot read.
+    """Every version written in a patched clause parse_patched cannot read, each once.
 
-    These never resolve a pin. They only raise below-range-patched-above-pin.
+    Two readings of each run of _VERSION_RUN_RE characters, and whatever either finds is
+    kept: the run itself, when it is a PEP 440 version once `. ! + _ -` are stripped from
+    its ends (`1.26.19`, `v1.26.19`, `2.0+fix`), and every release number of two or more
+    components inside it (`urllib3-1.26.19` and `1.26.19-lts` give 1.26.19). These never
+    resolve a pin. They only raise below-range-patched-above-pin, so a number read here
+    that is no fix can only add doubt.
     """
     out: list[Version] = []
     for part in ("" if text is None else str(text)).split(","):
         if not parse_patched(part)[1]:
             continue
         for run in _VERSION_RUN_RE.findall(part):
-            try:
-                out.append(Version(run.strip(".!+_-")))
-            except InvalidVersion:
-                continue
+            for candidate in (run.strip(".!+_-"), *_RELEASE_NUMBER_RE.findall(run)):
+                try:
+                    version = Version(candidate)
+                except InvalidVersion:
+                    continue
+                if version not in out:
+                    out.append(version)
     return out
 
 
@@ -634,8 +655,9 @@ def classify(range_text: object, patched_text: object, version: str) -> tuple[st
 
     The rule is `<name>`, then ` (interpreted: ...)` when the range was rewritten, then
     `; patched: ...` when a list of several patched versions decided it, when patched
-    versions were set aside as at or below the range's lower bound, or when they resolved
-    nothing because they resolve the pin's base release too.
+    versions set aside as at or below the range's lower bound leave the row open (except
+    the rows the module docstring lists), or when they resolved nothing because they
+    resolve the pin's base release too.
     """
     try:
         clauses, spec, interpretation = parse_range(range_text)

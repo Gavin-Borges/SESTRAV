@@ -1624,7 +1624,10 @@ def test_beside_an_in_range_row_only_the_strongest_doubt_is_kept(order):
 @pytest.mark.parametrize(
     "patched",
     ["1.26.19 (backport)", "2.2.2; 1.26.19", "2.2.2, `1.26.19` (backport)",
-     "urllib3 1.26.19.", "2.2.2/v1.26.19"],
+     "urllib3 1.26.19.", "2.2.2/v1.26.19",
+     # A release number fused to a word, `-` or `_` is read inside the run.
+     "2.2.2, urllib3-1.26.19", "1.26.19-backport", "1.26.19-lts", "2.2.2, 1.26.19_lts",
+     "2.2.2, v1.26.19-lts"],
 )
 def test_a_version_in_an_unreadable_clause_still_doubts_a_pin_below_the_range(patched):
     status, rule = watch.classify(">= 2.0.0, < 2.2.2", patched, "1.26.18")
@@ -1639,7 +1642,7 @@ def test_a_version_in_an_unreadable_clause_still_doubts_a_pin_below_the_range(pa
         ("1.26.19 (backport)", "1.26.19"),  # at the written version
         ("1.26.19 (backport)", "1.25.0"),  # another release line
         ("2.2.2 (main)", "1.26.18"),  # written above the lower bound
-        ("1.26.x", "1.26.18"),  # no PEP 440 version is written
+        ("1.26.x", "1.26.18"),  # reads 1.26, which is below the pin
         ("see CVE-2026-0001", "1.26.18"),
     ],
 )
@@ -1657,6 +1660,69 @@ def test_a_version_in_an_unreadable_clause_never_resolves_a_pin():
     status, rule = watch.classify(">= 1.0", "1.5 (backport)", "2.0")
     assert (status, watch.rule_name(rule)) == (watch.IN_RANGE, "in-range")
     assert watch.versions_in_unusable_clauses("1.5, 2.0 (main), >= 3.0") == [Version("2.0")]
+
+
+@pytest.mark.parametrize(
+    ("patched", "found"),
+    [
+        ("urllib3-1.26.19", ["1.26.19"]),
+        ("1.26.19_lts", ["1.26.19"]),
+        # Both readings of a run are kept, each version once.
+        ("1.26.19.post1 (backport)", ["1.26.19.post1", "1.26.19"]),
+        ("2.0+fix (backport)", ["2.0+fix", "2.0"]),
+        ("1.26.19 (backport)", ["1.26.19"]),
+        ("1.26.x", ["1.26"]),
+        # A one-component number inside a longer run gives nothing, so neither does a CVE id
+        # or a date written with `-`.
+        ("see CVE-2026-12345", []),
+        ("fixed 2024-01-05", []),
+        ("urllib3-2", []),
+        ("v2-lts", []),
+    ],
+)
+def test_the_versions_read_in_an_unreadable_clause(patched, found):
+    assert watch.versions_in_unusable_clauses(patched) == [Version(one) for one in found]
+
+
+def test_a_post_release_fix_in_an_unreadable_clause_is_read_whole():
+    # The run's own reading, 1.26.19.post1, is above the pin; its release number alone is not.
+    status, rule = watch.classify(">= 2.0.0, < 2.2.2", "1.26.19.post1 (backport)", "1.26.19")
+    assert (status, watch.rule_name(rule)) == (
+        watch.UNDETERMINED, "below-range-patched-above-pin"), rule
+
+
+@pytest.mark.parametrize("pinned", ["1.26.19rc1", "1.26.19.dev1"])
+@pytest.mark.parametrize("patched", ["1.26.19", "1.26.19 (backport)"])
+def test_a_pre_release_of_a_fix_below_the_range_stays_open(patched, pinned):
+    # 1.26.19rc1 and 1.26.19.dev1 precede the fix 1.26.19, so they may carry the defect.
+    status, rule = watch.classify(">= 2.0.0, < 2.2.2", patched, pinned)
+    assert (status, watch.rule_name(rule)) == (
+        watch.UNDETERMINED, "below-range-patched-above-pin"), rule
+
+
+@pytest.mark.parametrize(
+    ("rng", "patched", "pinned"),
+    [
+        (">= 2.0, < 2.2.2", "2.0+fix (backport)", "2.0rc1"),
+        # The same with a one-component fix, where only the run's own reading finds it.
+        (">= 2, < 3", "2+fix (backport)", "2rc1"),
+    ],
+)
+def test_a_written_fix_with_a_local_label_at_the_lower_bound_still_doubts(rng, patched, pinned):
+    # The fix is compared with the lower bound without its local label, as a readable one is.
+    status, rule = watch.classify(rng, patched, pinned)
+    assert (status, watch.rule_name(rule)) == (
+        watch.UNDETERMINED, "below-range-patched-above-pin"), rule
+
+
+def test_a_fix_fused_to_a_word_fails_the_run_end_to_end(tmp_path, capsys):
+    locks = write_tree(tmp_path, {"lock.txt": ["urllib3==1.26.18"]}, {"urllib3": "o/r"})
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": [
+        adv(GHSA_A, vuln("urllib3", ">= 2.0.0, < 2.2.2", "2.2.2, urllib3-1.26.19"))]})
+    assert code == 1, out
+    assert f"UNDETERMINED {GHSA_A}" in out
+    assert "below-range-patched-above-pin" in out
+    assert "OK:" not in out
 
 
 # --------------------------------------------------------------------------- error paths

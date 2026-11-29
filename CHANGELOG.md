@@ -21,12 +21,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   lines it skipped.** Where this differs from the entry below that adds the watch, this one
   is current. A pin outside a range that no version satisfies (`>= 2.0, < 1.0`,
   `= 1.0, = 2.0`) is UNPARSABLE. A pin that would have read FIXED is now UNDETERMINED when
-  it is above a range's upper bound and the entry's patched-versions text does not resolve
-  it (`< 3.0` patched `3.2` no longer clears 3.1); when it is outside a range whose `= X`
-  clause stands beside others, unless it is above X and the patched versions resolve it;
-  when it is outside a range while a patched version at or below the lower bound, even one
-  written inside a clause the watch cannot otherwise read (`1.26.19 (backport)`), is on
-  its release line and above it; or when it has a non-zero epoch. A patched version at or
+  it is above a range's upper bound and the entry has a patched-versions text that does not
+  resolve it (`< 3.0` patched `3.2` no longer clears 3.1); when it is outside a range whose
+  `= X` clause stands beside others, unless it is above X and the patched versions resolve
+  it; when it is outside a range while a patched version at or below the lower bound, even
+  one written inside a clause the watch cannot otherwise read (`1.26.19 (backport)`,
+  `urllib3-1.26.19`), is on its release line and above it; or when it has a non-zero epoch.
+  A patched version at or
   below a range's lower bound no longer resolves a pin, so against patched `1.9` the pin
   2.5 is now IN_RANGE for `>= 2.0` and UNDETERMINED for `= 2.0`. Beside an IN_RANGE row,
   another entry's unread or unresolved row for the same advisory and pin is now reported
