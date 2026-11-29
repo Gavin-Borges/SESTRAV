@@ -17,6 +17,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **`SECURITY.md`'s anyio risk acceptance (GHSA-g36m-r6gw-cj73) records a weekly
+  re-review, made on 2026-11-29 (UTC), one day after the first date the entry set.**
+  anyio still has no release after 4.16.0, and none carries the fix; the advisory is
+  still absent from GitHub's advisory database and from pip-audit's OSV and PyPI feeds;
+  and in the locked versions of the six packages that require anyio, the only calls to
+  its subprocess functions are still mcp 1.30.0's three, each passing an argument list.
+  The acceptance and its triggers do not change, and the next weekly re-review is due
+  2026-12-05 (UTC).
 - **A watch for the security advisories that projects publish in their own GitHub
   repositories, which the advisory feeds can miss: `tools/watch_upstream_advisories.py`,
   with tests, run by hand.** A repository advisory reaches GitHub's global advisory
