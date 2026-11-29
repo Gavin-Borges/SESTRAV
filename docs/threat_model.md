@@ -15,8 +15,18 @@ SESTRAV is an **offline, locally executed scientific pipeline** that predicts th
 immunogenicity of viral peptide epitopes. It is run by researchers on their own
 machines or CI. It is **not** a hosted multi-tenant service, stores no user
 accounts or credentials, and transmits no user data off the host. An optional
-FastAPI microservice and Streamlit demo are developer tools that bind to
-`127.0.0.1` (loopback) only.
+FastAPI microservice and Streamlit demo are developer tools meant for clients on
+the same host. `python api/main.py` binds `127.0.0.1`. `streamlit run app/demo.py`
+binds `127.0.0.1` from any working directory: streamlit reads the tracked
+`app/.streamlit/config.toml` from beside the script it runs, after the user's and
+the working directory's config files, so that file's address wins over theirs. A
+command-line flag or `STREAMLIT_SERVER_ADDRESS` overrides it. Without that
+setting, streamlit 1.66.1 (the demo lock's pin) binds `::`, or `0.0.0.0` where
+IPv6 is unavailable, and either accepts connections on every interface. Under
+Docker Compose both services bind `0.0.0.0` inside their containers (the demo
+image carries the config file, but its `--server.address=0.0.0.0` flag outranks
+it), and `docker-compose.yml` publishes their ports on the host's `127.0.0.1`
+only.
 
 ## 2. Security requirements
 
@@ -40,7 +50,7 @@ FastAPI microservice and Streamlit demo are developer tools that bind to
 | Model artifacts | artifacts produced by the project's own training | arbitrary pickles from third parties |
 | Dependencies | hash-pinned versions in the lockfiles | any unpinned/unknown package version |
 | Network | GitHub/PyPI over TLS | any other inbound/outbound connection (none made by the tool) |
-| Optional service | loopback clients on the same host | any remote network client (not reachable) |
+| Optional service | loopback clients on the same host | any remote network client (not reachable on the loopback launch paths in section 1) |
 
 ## 4. Threats and mitigations (the argument)
 
@@ -52,7 +62,7 @@ FastAPI microservice and Streamlit demo are developer tools that bind to
 | T4 | **Tampering** - compromised dependency | Hash-pinned lockfiles (`--require-hashes`); `dependency-review.yml` flags vulnerable deps in PRs (advisory - it fails its own job but is not a required status check, so it does not gate the merge button); Dependabot + `pip-audit` monitor; SLA in `SECURITY.md` | `.github/workflows/dependency-review.yml`; `.github/dependabot.yml`; `environments/requirements.lock` |
 | T5 | **Information disclosure** - secret/PII leak | No credential store; `pii_scan.yml` has two halves: a diff-scoped pre-merge gate over added lines, and a content-scoped weekly sweep that checks tracked CONTENT for workstation absolute paths and for AI-footprint files. The sweep fetches `refs/heads/main`, `refs/heads/release/*` and `refs/tags/*`, so it reaches main, the release branches and every tag, not every published branch; its AI-footprint list mirrors the AI-assistant, session-state and prompt entries of `BLOCKED_PATTERNS` in `scripts/hooks/pre-commit` and its exemptions mirror that hook's `PATH_SCAN_EXEMPT`, but it does not carry the hook's credential-file entries (`.key`, `.pem`, `.p12`, `.pfx`, `.env`). The sweep is a detection control: it prevents and detects the next leak, it does not un-publish one that is already public; `.gitignore` catch-alls for key/cert/db files | `.github/workflows/pii_scan.yml`; `scripts/hooks/pre-commit`; `SECURITY.md` (PII/PHI section) |
 | T6 | **Spoofing/Tampering** - tampered release | SHA-256 integrity manifests today; cryptographic signing of releases/tags (in progress, see `ROADMAP.md`) | `src/release_bundle.py`; `SECURITY.md` |
-| T7 | **Information disclosure** - accidental network exposure of the optional service | Service and demo bind to `127.0.0.1` only | `docs/security_compliance.md` §5; `docker-compose.yml` |
+| T7 | **Information disclosure** - accidental network exposure of the optional service | `python api/main.py` binds `127.0.0.1`; `streamlit run app/demo.py` binds `127.0.0.1` from any working directory through the tracked `app/.streamlit/config.toml`, which streamlit reads beside the script and which also sets `client.showErrorDetails = "none"`, `browser.gatherUsageStats = false` and `server.showEmailPrompt = false`; a command-line flag or `STREAMLIT_SERVER_ADDRESS` overrides that file; Docker Compose publishes both ports on the host's `127.0.0.1` only | `app/.streamlit/config.toml`; `tests/test_streamlit_config_binds_loopback.py`; `api/main.py`; `docker-compose.yml` |
 
 ## 5. Residual risks (accepted)
 

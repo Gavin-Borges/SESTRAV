@@ -64,6 +64,129 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   maintainer decision. `tests/test_watch_upstream_advisories.py` exercises the matcher,
   the range and patched-version rules and every fail-closed path on fixtures, without the
   network.
+- **A bare `streamlit run app/demo.py` binds loopback from any working directory, and
+  `docs/threat_model.md` no longer says that it always did.** With `server.address` unset,
+  streamlit 1.66.1, the demo lock's pin, binds the dual-stack wildcard `::`, or `0.0.0.0`
+  where IPv6 is unavailable. Measured on Windows from an export of the previous tree:
+  `streamlit run app/demo.py --server.headless true` listened on `[::]` and `0.0.0.0`, and
+  accepted connections made from the same host to its non-loopback IPv4 and IPv6
+  addresses. No streamlit config was tracked, yet the threat model's opening section and its
+  T7 row said that the service and the demo bind to `127.0.0.1` only. A tracked
+  `app/.streamlit/config.toml` now sets `server.address = "127.0.0.1"`,
+  `client.showErrorDetails = "none"` (for an uncaught exception the browser gets a generic
+  message, where the default `"full"` also showed the exception's type, message and
+  traceback), `browser.gatherUsageStats = false` and `server.showEmailPrompt = false`
+  (streamlit's source shows that a run with `server.headless` false, its default except on
+  a Linux or BSD host with no display, asks in the terminal for an email address when
+  `~/.streamlit/credentials.toml` does not exist, and sends an address typed there to
+  streamlit's metrics endpoint). Streamlit reads the `.streamlit/` folder beside the main
+  script after `~/.streamlit/` and the working directory's `.streamlit/`, so the file
+  applies wherever the command runs: launched from the root of an export of this tree, from
+  its `app/` and from an unrelated directory, the server listened on `127.0.0.1` only and
+  accepted no connection on any non-loopback address, and a config setting `0.0.0.0` in
+  `~/.streamlit/` or in the working directory's `.streamlit/` did not change that. A
+  `--server.address` flag or `STREAMLIT_SERVER_ADDRESS` still overrides the file: either
+  one set to `0.0.0.0` bound `0.0.0.0`. `Dockerfile.demo` copies `app/`, so the demo image
+  now carries the file, but its `--server.address=0.0.0.0`, `--server.headless=true` and
+  `--browser.gatherUsageStats=false` flags outrank it: the container still binds `0.0.0.0`,
+  and of the four values only `client.showErrorDetails` changes its behaviour (read from
+  the files; no image was built). `docker-compose.yml` already publishes the demo on the
+  host's `127.0.0.1` only. `tests/test_streamlit_config_binds_loopback.py` fails if any of
+  the four values moves, if the file is missing, or if `app/demo.py` moves away from it.
+- **`SECURITY.md`'s websockets risk acceptance (GHSA-6m5v-9gmr-5665) records that the
+  demo's local bind has changed.** Its Mitigation bullet said that on `main` a local
+  `streamlit run app/demo.py` binds every interface unless the user's own Streamlit
+  configuration sets `server.address`, and that the tracked tree carries no Streamlit
+  configuration file. A note dated 2026-11-29 replaces that sentence, records what it
+  said, and states what holds now: in a checkout that has `app/.streamlit/config.toml`,
+  the command binds `127.0.0.1` unless a `--server.address` flag,
+  `STREAMLIT_SERVER_ADDRESS` or `STREAMLIT_RUN_SERVER_ADDRESS` names another address. The
+  demo image still listens on `0.0.0.0`, and the acceptance, its expiry and its re-review
+  triggers are unchanged.
+- **The `pyproject.toml` biopython floor rises from 1.87 to 1.88, outside the range of
+  biopython's own repository advisory GHSA-cxcq-r753-xf25 (high).** Per the advisory, a
+  crafted NEXUS file parsed by a release before 1.88 can execute arbitrary Python through
+  `eval()`, 1.88 is the fix, and the score is CVSS 3.1 8.8. It carries no CVE id, and
+  on 2026-11-26 GitHub's global advisory database returned 404 for it; pip-audit's feeds
+  were not queried. No tracked Python file mentions Nexus. Every tracked lock that pins
+  biopython (`requirements.txt`, `environments/requirements.lock`,
+  `environments/requirements-api.txt` and `environments/requirements-demo.txt`) already
+  pins 1.88, so no lock changes: the floor stops a resolve from the package metadata from
+  selecting 1.87, and
+  `tests/test_declared_floors_cover_advisories_and_wheels.py` now names 1.87 as a release
+  the core floor must exclude.
+  The install hint that `scripts/compute_contact_freqs.py` and
+  `scripts/run_pandora_structures.py` print when `Bio.PDB` cannot be imported now reads
+  `pip install "biopython>=1.88"`. The previous hint was unquoted and named 1.87, a
+  release this floor excludes, and typed into bash it passed no version specifier to pip:
+  the unquoted `>=` is a redirect, so bash wrote pip's output to a new file named `=1.87`.
+- **filelock moves from 4.2.4 to 4.3.0, platformdirs to 4.14.8 and websockets from 16.1.1
+  to 17.4 in every lock that pins each, and `pyproject.toml` excludes torch 2.14.x,
+  closing repository advisories that no feed reports.** Four filelock advisories cover
+  4.2.4: GHSA-jcf5-mpj4-xfg8 (medium), GHSA-69rv-9gxw-r2jh and GHSA-gvhc-qmqx-22pq (low),
+  which affect `>=4.2.1,<=4.2.12` and list 4.3.0 as the fix, and GHSA-386w-3w6q-9c53
+  (low), which affects `>=3.13.2,<=4.2.11` and lists 4.2.12. Six low platformdirs
+  advisories, GHSA-5pjc-393q-rwmf, GHSA-rjcv-6975-fwqp, GHSA-2gh9-8m4r-2xwh,
+  GHSA-jmm4-8x35-q6fq, GHSA-mmf6-974m-4f43 and GHSA-9w45-w2cj-r5hx, affect releases before
+  4.14.0, which covers every platformdirs pin at this change (4.9.6, 4.10.0, 4.11.1 and
+  4.11.3). websockets GHSA-6m5v-9gmr-5665 (medium) affects `<17.4` and lists 17.4 as the
+  fix. That fix caps the fragments per message only in websockets' own asyncio,
+  sync, trio and legacy receivers; the demo's server, uvicorn 0.54.0, which streamlit
+  1.66.1 starts with `ws="websockets-sansio"`, buffers continuation frames itself
+  with no such cap. So this lift takes the demo lock out of the advisory's affected
+  range without closing that exposure on the demo's WebSocket path: the message-size
+  limit uvicorn passes to websockets (streamlit's `server.maxMessageSize`)
+  bounds payload bytes, not the number of empty continuation frames. A further
+  27 filelock advisories (4 medium, 23 low) name only 4.2.12 and list 4.3.0
+  as the fix, and 10 platformdirs advisories (6 medium, 4 low) name only 4.14.7 and list
+  4.14.8; each names the release this change moves to as patched. On 2026-11-22 GitHub's
+  global advisory database returned 404 for all 48, and pip-audit 2.10.1 reported none of
+  the eleven that cover the previous pins on either its OSV or its PyPI service (a tornado
+  6.6 control fired on both), so neither Dependabot nor the `pip-audit` job flagged them.
+  filelock moves in `requirements.txt`, `environments/requirements.lock`,
+  `environments/requirements-api.txt`, `environments/requirements-demo.txt` and
+  `environments/requirements-pip-audit.txt`, the five tracked locks that pin it; torch
+  pulls it in, and in the pip-audit lock cachecontrol's `filecache` extra does. platformdirs moves from 4.11.3 in
+  `environments/requirements.lock` and 4.9.6 in `environments/requirements-ci.txt` (via
+  jupyter-core and snakemake), from 4.10.0 in `environments/requirements-pip-audit.txt`
+  (via pip-audit), and from 4.11.1 in `environments/requirements-ci-render.txt`, which is
+  maintained by hand; the new block keeps both the wheel and the sdist hash, as the
+  previous one did, rather than the wheel-only hash its header's recipe yields, and both
+  equal PyPI's published sha256. websockets moves in
+  `environments/requirements-demo.txt`, the only lock that pins it, where streamlit pulls
+  it in; streamlit 1.66.1 declares `websockets<18,>=12.0.0`, so streamlit does not move.
+  `environments/requirements-lock.in` and `environments/requirements-pip-audit.in` gain
+  `filelock>=4.3.0` and `platformdirs>=4.14.8`, and `tools/update_dependencies.py
+  --target filelock`, `--target platformdirs` and `--target websockets` recompiled the
+  locks; no other pin moves in any lock. The same recompile rewrites
+  `environments/requirements-pip-audit.txt` through drift unrelated to this change
+  (`cachecontrol[filecache]==0.14.4` is written as `cachecontrol==0.14.4`, the `-r`
+  annotations name the input by its repository path, and the footer listing the excluded
+  pip returns); this time the tool's output is kept as written. torch GHSA-v32g-mr63-3j83
+  (high; `torch.load` with `weights_only=True` can read arbitrary files) affects
+  `>=2.14.0` and lists 2.15.0 as the fix; its package fields are empty strings, so no
+  name-matching audit sees it, and the global database returned 404 for it as well. The
+  locks pin torch 2.13.0, outside that range, and the `pyproject.toml` requirement becomes
+  `torch>=2.13.0,!=2.14.*`, so a resolve from the package metadata cannot select 2.14.x.
+  `tests/test_workflow_coinstall_pin_divergence.py` drops platformdirs from `ci.yml:test`
+  and `security.yml:pip-audit` in `KNOWN_DIVERGENCES`, since every lock those jobs install
+  that pins platformdirs now pins 4.14.8, and its docstring now counts nine diverging
+  packages in five of nine co-install groups. `docs/sbom.json` and
+  `docs/DEPENDENCY_LICENSES.md`, which list filelock 4.2.4 and platformdirs 4.11.3 at this
+  change, follow in a second commit, from the CI `python-sbom` artifact.
+- **`SECURITY.md`'s Risk-Acceptance Register marks the fastapi GHSA-f56c-v883-vx8r
+  acceptance resolved and records websockets GHSA-6m5v-9gmr-5665 (medium) as a dated risk
+  acceptance.** Every tracked lock that pins fastapi now pins 0.163.2 and every
+  `pyproject.toml` fastapi floor requires it, so that acceptance lapsed by its first
+  condition before its 2026-12-01T20:24:47Z hard expiry; the entry is kept as the record.
+  On 2026-11-28 `environments/requirements-demo.txt` pinned websockets 16.1.1, through
+  streamlit, inside GHSA-6m5v-9gmr-5665's affected range `<17.4`: a client that can open a
+  WebSocket connection can send zero-length, non-final continuation frames without end. On
+  the demo's path, uvicorn's websockets-sansio protocol, which streamlit 1.66.1 selects,
+  collects them in its own list with no frame limit, and websockets 17.4's fragment cap
+  does not reach that path. The acceptance therefore holds for loopback-only deployment
+  until 2026-12-13T13:42:23Z, with a weekly re-review, and does not lapse when websockets
+  17.4 lands. `environments/accepted_advisories.toml` is unchanged.
 - **fastapi moves from 0.143.2 to 0.163.2, configargparse from 1.7.5 to 1.10.2 and
   pydantic to 2.14.4 in every lock that pins each, closing fastapi GHSA-f56c-v883-vx8r
   (high), configargparse GHSA-6m27-337c-jcgf (high), and pydantic GHSA-qpmf-fgh3-ff25 /
@@ -182,6 +305,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   passes against this one. `docs/sbom.json` and
   `docs/DEPENDENCY_LICENSES.md` follow in a second commit, from the CI `python-sbom`
   artifact.
+- **The CI render lock moves tornado from 6.6 to 6.6.1 in
+  `environments/requirements-ci-render.txt`, closing CVE-2026-126347 / GHSA-5cjw-f85j-cv6r
+  (low).** Per the advisory, the open-redirect fix in `RedirectHandler` that 6.6 shipped for
+  CVE-2026-116578 is incomplete: browsers treat a string starting with three or more slashes
+  as a protocol-level redirect and Python's `urllib` does not. It affects tornado 6.6.0 and
+  earlier and lists 6.6.1 as the fix. No other tracked lock pins tornado; ipykernel and
+  jupyter_client require it, and they run the Jupyter kernel that executes the report's
+  Python cells in `ci.yml`'s Quarto render step. This file is a hand-kept hash closure for
+  Linux x86_64 and Python 3.13, and this repository maintains it by hand, not through
+  Dependabot (`CONTRIBUTING.md` dependency tier 4): tornado is listed under `ignore:` in both
+  pip blocks of `.github/dependabot.yml`, and `dependency-lockfile-check.yml` fails any
+  Dependabot pull request that modifies the file. So the pin moves by hand, and only
+  tornado's version and hash set change: all 43 files PyPI publishes for 6.6.1 are hashed, as
+  6.6's block hashed all 43 of its own, and the 43 sha256 digests PyPI lists for the release
+  are the 43 that `sha256sum` gives for the downloaded files.
+  6.6.1 satisfies ipykernel 6.29.5's `tornado>=6.1` and jupyter_client 8.9.1's
+  `tornado>=6.4.1` and declares no dependencies; under WSL Ubuntu, `pip install
+  --require-hashes` of the lock into a clean Python 3.13 venv installs 6.6.1 and nbclient
+  runs a notebook on the python3 kernel. `quarto render docs/results_report.qmd` was not
+  re-run for this change, because quarto is not installed in that WSL image. `pip-audit -s
+  osv -r <lock> --no-deps --disable-pip` reports CVE-2026-126347 against the previous lock
+  and nothing against this one. `tools/audit_all_locks.py` reports no finding in this lock;
+  across its 16 locks it reports five findings, all CVE-2026-126360 / GHSA-mf5v-w3w3-f6cg
+  against opentelemetry-api 1.45.1 in five other locks, which this change does not touch.
 - **The CI render lock moves tornado from 6.5.10 to 6.6 in
   `environments/requirements-ci-render.txt`, closing CVE-2026-116577 / GHSA-pcg2-g6cj-q92c,
   CVE-2026-116578 / GHSA-pw9p-v7r6-gx4p and CVE-2026-115927 / GHSA-r4j5-9xpp-3985.** No other
@@ -201,6 +348,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   a venv built in the test job's install order. `pip-audit -r <lock> --no-deps
   --disable-pip` reports the three advisories against the previous lock and none against
   this one, and `tools/audit_all_locks.py` reports no finding in any of its 16 locks.
+- **`SECURITY.md`'s Risk-Acceptance Register accepts fastapi GHSA-f56c-v883-vx8r (high) until
+  2026-12-01T20:24:47Z at the latest, on measured non-reachability.** Per the advisory,
+  fastapi `>=0.123.2,<0.163.2` "could perform excessive CPU work when extracting request
+  parameters", and 0.163.2 is the fix; the four tracked locks that pin fastapi pin 0.143.2.
+  The only FastAPI application in the tracked tree, `app` in `api/main.py`, declares no query,
+  header, cookie, form or file parameter and no dependency, so none of the advisory's affected
+  scenarios applies to it. The entry claims no mitigation and suppresses nothing:
+  `environments/accepted_advisories.toml` gains no entry, and on 2026-11-22 GitHub's global
+  advisory database returned 404 for the advisory, this repository had no Dependabot alert
+  for fastapi, and pip-audit's OSV audit of every tracked lock reported nothing against it.
+  The acceptance lapses earlier once `main` pins fastapi 0.163.2 or later in every tracked
+  lock that pins it and every fastapi floor in `pyproject.toml` requires at least 0.163.2,
+  and it is then to be marked resolved in the register rather than deleted.
 - **Dependabot's root pip block now excludes `environments/`, aimed at the stale root
   dependency-graph snapshot that kept alerts open on those locks.** `.github/dependabot.yml`'s
   `directory: "/"` pip block gains `exclude-paths: ["environments/**"]`; the
