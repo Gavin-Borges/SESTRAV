@@ -625,6 +625,18 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     advisory, if tracked code starts calling `anyio.run_process()` or
     `anyio.open_process()`, or if a package these locks pin starts passing either one a
     single `PathLike` command.
+  - **Re-reviewed on 2026-11-29 (UTC),** one day after the first weekly date. anyio has
+    no release after 4.16.0, which is still the newest on GitHub's releases and tags and
+    in PyPI's version list, and GitHub's compare of `4.16.0...71f5af9dbd` puts the fix
+    18 commits ahead of 4.16.0 and 0 behind it, so no release carries it. GitHub's
+    advisory database still returns 404 for the advisory, and pip-audit's OSV and PyPI
+    feeds report nothing against anyio 4.14.2. The five locks above still pin anyio
+    4.14.2, no other tracked lock pins it, and no tracked Python file calls anyio. The
+    six packages the locks record as requiring anyio are at fastapi 0.163.2, starlette
+    1.3.1, streamlit 1.66.1, httpx 0.28.1, mcp 1.30.0 and sse-starlette 3.4.4, and in
+    those versions the only calls to `open_process` or `run_process` are still mcp
+    1.30.0's three, each passing `[command, *args]`. The acceptance and its triggers
+    stand; the next weekly re-review is due 2026-12-05 (UTC).
 
 - **websockets: unbounded empty fragments can exhaust process memory
   (GHSA-6m5v-9gmr-5665):** Risk-accepted on 2026-11-28 (UTC) by maintainer

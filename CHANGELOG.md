@@ -17,6 +17,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **`SECURITY.md`'s anyio risk acceptance (GHSA-g36m-r6gw-cj73) records a weekly
+  re-review, made on 2026-11-29 (UTC), one day after the first date the entry set.**
+  anyio still has no release after 4.16.0, and none carries the fix; the advisory is
+  still absent from GitHub's advisory database and from pip-audit's OSV and PyPI feeds;
+  and in the locked versions of the six packages that require anyio, the only calls to
+  its subprocess functions are still mcp 1.30.0's three, each passing an argument list.
+  The acceptance and its triggers do not change, and the next weekly re-review is due
+  2026-12-05 (UTC).
 - **A bare `streamlit run app/demo.py` binds loopback from any working directory, and
   `docs/threat_model.md` no longer says that it always did.** With `server.address` unset,
   streamlit 1.66.1, the demo lock's pin, binds the dual-stack wildcard `::`, or `0.0.0.0`
