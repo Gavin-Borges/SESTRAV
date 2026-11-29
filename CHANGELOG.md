@@ -45,9 +45,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   UNDETERMINED against `= 2.0` with 2.0 listed as patched, and 2.9.0.post0 stays IN_RANGE
   against `<= 2.9.0` with 2.8.0 listed. Where patched versions can clear a pin, one
   patched version resolves every pin at or above it; a list of several is read as one fix
-  per release line, so a pin below its own line's fix stays open and an older line's fix
-  never clears it, and a list with a clause naming no version resolves nothing. An
-  UNDETERMINED row is never reported as clean, and neither is a range
+  per release line, so a pin below its own line's fix stays open, and fixes on other
+  lines clear a pin only when it is at or above every listed fix; a list with a clause
+  naming no version resolves nothing. An UNDETERMINED row is never reported as clean,
+  and neither is a range
   the watch cannot parse or a repository whose listing failed; a pinned package in neither
   table of the map is printed by name as UNMAPPED. An advisory entry with an empty package
   name, the shape of pytorch/pytorch's GHSA-v32g-mr63-3j83, or with free text where the
