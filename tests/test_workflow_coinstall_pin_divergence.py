@@ -28,8 +28,8 @@ three of the five sit in its conda and singularity deployment modules. So this t
 is regression insurance recorded while green, the same footing as
 ``tests/test_dependency_floors_match_pins.py``, whose docstring says as much.
 
-**This is a RATCHET, not a clean-slate assertion.** Ten packages diverge, in
-five of the eight co-install groups, as re-measured on 2026-10-24 (fourteen when
+**This is a RATCHET, not a clean-slate assertion.** Nine packages diverge, in
+five of the nine co-install groups, as re-measured on 2026-11-22 (fourteen when
 this test was written); failing on those today would
 only add a red test nobody can clear. ``KNOWN_DIVERGENCES`` records them, and
 the two tests below pin the boundary in BOTH directions: a package that starts
@@ -72,6 +72,11 @@ _REQ = re.compile(r"-r\s+(\S+\.(?:txt|lock))")
 # environments/requirements-pip-audit.txt (filelock 3.29.4) and
 # environments/requirements.lock (3.32.0) together, and both moved to 4.2.4 for
 # CVE-2026-112940, CVE-2026-112907 and CVE-2026-112913.
+# platformdirs left ci.yml:test and security.yml:pip-audit on 2026-11-22, when
+# every lock that carries it moved to 4.14.8 for its repository advisories:
+# environments/requirements-ci.txt (4.9.6) and requirements-ci-render.txt
+# (4.11.1, edited by hand) in the first job, environments/requirements.lock
+# (4.11.3) and requirements-pip-audit.txt (4.10.0) in the second.
 KNOWN_DIVERGENCES: dict[str, frozenset[str]] = {
     "ci.yml:compat": frozenset({
         "annotated-types", "charset-normalizer", "idna",
@@ -79,7 +84,7 @@ KNOWN_DIVERGENCES: dict[str, frozenset[str]] = {
     }),
     "ci.yml:test": frozenset({
         "annotated-types", "charset-normalizer",
-        "fastjsonschema", "idna", "nbformat", "packaging", "platformdirs",
+        "fastjsonschema", "idna", "nbformat", "packaging",
         "pygments", "rpds-py", "traitlets",
     }),
     "fuzzing.yml:fuzz": frozenset({
@@ -87,7 +92,7 @@ KNOWN_DIVERGENCES: dict[str, frozenset[str]] = {
         "packaging",
     }),
     "security.yml:pip-audit": frozenset({
-        "charset-normalizer", "packaging", "platformdirs",
+        "charset-normalizer", "packaging",
     }),
     "sestrav_verify_benchmarking.yml:verify-benchmark": frozenset({
         "annotated-types", "charset-normalizer", "idna",
