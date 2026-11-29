@@ -40,6 +40,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   once with exactly those two names, and checks the Compose healthcheck's own Host.
   `docs/threat_model.md` gains row T9, and its section 1, its section 3 boundary row and
   the demo's T8 row now point to it. The Streamlit demo is not covered by this change.
+- **`api/main.py` now answers 413 to a request body larger than 16 KiB (16,384 bytes), so
+  `/score` no longer reads, and echoes back, a body of any size.** Nothing in the stack
+  capped a request body: uvicorn 0.54.0 has no body-size setting and Starlette's
+  `Request.body()` reads every chunk. Measured on Windows with the locked fastapi 0.163.2,
+  starlette 1.3.1 and uvicorn 0.54.0, a 64 MiB `/score` body whose `sequence` was the
+  oversized field was read in full, sent with or without `Content-Length`, and answered 422
+  with that value echoed in a 64.0 MiB response, while the server process's peak working
+  set rose from 61.7 MiB to 318.1 MiB. `PeptideInput` bounds what the model reads, not the
+  body: unknown keys are ignored, whitespace is free and a key may repeat. The longest body
+  that carries only the two fields is 253 bytes, with every character written as a JSON
+  escape, and the README example is 47; the cap is more than 64 times the former. A new
+  pure-ASGI `BodySizeLimitMiddleware` answers 413 to a `Content-Length` over the cap before
+  reading any body and 400 to one that is repeated or not all digits; otherwise it counts
+  the body as it arrives and answers 413 once the count passes the cap, whatever
+  `Content-Length` said. The app is called only with a complete body within the cap, so a
+  413 never follows a response the app had started. The middleware runs inside
+  `TrustedHostMiddleware`, so a foreign `Host` still gets 400 with its body unread. On the
+  same stack after the change, 64 MiB bodies sent with `Content-Length` or chunked got a
+  39-byte 413 and the server's peak working set was 63.4 MiB, and a body at the cap reached
+  `/score`, whose 422 echo is now bounded by the cap. A client still uploading when the 413
+  is sent saw a connection reset instead of the 413 if it had sent `Connection: close`,
+  because uvicorn then closes the socket at once; with keep-alive it read the 413, and with
+  `Expect: 100-continue` it got the 413 before sending any body. No setting widens the cap.
+  `tests/test_api_body_size_cap.py` drives the ASGI app and the middleware directly, and
+  pins the constant and the middleware order. Only the body is bounded: slow senders and
+  many concurrent requests were not measured.
 - **The demo's WebSocket now refuses any `Host` other than `localhost` and `127.0.0.1`, so
   a web page re-pointed at loopback by DNS rebinding no longer gets a demo session.**
   Binding `127.0.0.1` keeps other hosts out but not a page the local user visits: once the

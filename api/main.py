@@ -22,6 +22,7 @@ Security
   MHCflurry or its model data by the verified route in README.md ("MHCflurry model data").
 - No shell=True, no eval()/exec(), no arbitrary code paths.
 - A request whose Host header is not on _ALLOWED_HOSTS gets 400 (DNS rebinding).
+- A request body over _MAX_REQUEST_BODY_BYTES gets 413 and is read no further.
 
 Performance
 -----------
@@ -34,6 +35,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from collections.abc import Awaitable, Callable, MutableMapping
 from contextlib import asynccontextmanager
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -468,6 +470,107 @@ async def lifespan(app: FastAPI):
 
 
 # ---------------------------------------------------------------------------
+# Request body size cap
+# ---------------------------------------------------------------------------
+# Nothing else bounds a request body: uvicorn sets no body-size limit and
+# Starlette's Request.body() reads every chunk. Measured on the locked fastapi
+# 0.163.2, starlette 1.3.1 and uvicorn 0.54.0 before this cap, a 64 MiB /score
+# body with an oversized "sequence" was read in full, sent with or without
+# Content-Length, and answered 422 with that value echoed, 64.0 MiB long.
+#
+# PeptideInput bounds what the model reads, not the body: unknown keys are
+# ignored, whitespace is free and a key may repeat. The longest body carrying
+# only the two fields is 253 bytes, every character of both keys and values
+# written as a JSON escape (a surrogate pair for an allele digit outside the
+# BMP, which the allele pattern's \d admits); the README example is 47 bytes.
+# 16 KiB is more than 64 times those 253 bytes. No setting widens it.
+_MAX_REQUEST_BODY_BYTES = 16 * 1024
+
+# ASGI types as starlette.types spells them, written out because starlette is
+# not a declared dependency (see the TrustedHostMiddleware import above).
+_ASGIScope = MutableMapping[str, Any]
+_ASGIMessage = MutableMapping[str, Any]
+_ASGIReceive = Callable[[], Awaitable[_ASGIMessage]]
+_ASGISend = Callable[[_ASGIMessage], Awaitable[None]]
+_ASGIApp = Callable[[_ASGIScope, _ASGIReceive, _ASGISend], Awaitable[None]]
+
+
+async def _send_plain_text(send: _ASGISend, status_code: int, text: str) -> None:
+    body = text.encode("ascii")
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status_code,
+            "headers": [
+                (b"content-type", b"text/plain; charset=utf-8"),
+                (b"content-length", str(len(body)).encode("ascii")),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})
+
+
+class BodySizeLimitMiddleware:
+    """Answers 413 to an HTTP request whose body is larger than max_body_bytes.
+
+    A Content-Length over the cap is refused before any body is read, and a
+    Content-Length that is repeated or not all digits gets 400. Otherwise the
+    body is read here, counted chunk by chunk, and 413 is sent as soon as the
+    count passes the cap, whatever Content-Length said or whether it was sent.
+    The app is called only with a complete body within the cap, replayed as
+    one message, so it has never started a response when a 413 is sent.
+    """
+
+    def __init__(self, app: _ASGIApp, max_body_bytes: int) -> None:
+        self.app = app
+        self.max_body_bytes = max_body_bytes
+
+    async def __call__(self, scope: _ASGIScope, receive: _ASGIReceive, send: _ASGISend) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        declared = [value for name, value in scope["headers"] if name.lower() == b"content-length"]
+        if declared:
+            if len(declared) > 1 or not declared[0].isdigit():
+                await _send_plain_text(send, 400, "Invalid Content-Length header")
+                return
+            digits = declared[0].lstrip(b"0") or b"0"
+            if len(digits) > len(str(self.max_body_bytes)) or int(digits) > self.max_body_bytes:
+                await _send_plain_text(send, 413, self._too_large())
+                return
+
+        chunks: list[bytes] = []
+        received = 0
+        more_body = True
+        while more_body:
+            message = await receive()
+            if message["type"] != "http.request":
+                return  # http.disconnect: the client has gone, so nothing is sent.
+            chunk = message.get("body", b"")
+            received += len(chunk)
+            if received > self.max_body_bytes:
+                await _send_plain_text(send, 413, self._too_large())
+                return
+            chunks.append(chunk)
+            more_body = message.get("more_body", False)
+
+        replayed = False
+
+        async def replay() -> _ASGIMessage:
+            nonlocal replayed
+            if replayed:
+                return await receive()
+            replayed = True
+            return {"type": "http.request", "body": b"".join(chunks), "more_body": False}
+
+        await self.app(scope, replay, send)
+
+    def _too_large(self) -> str:
+        return f"Request body is larger than {self.max_body_bytes} bytes"
+
+
+# ---------------------------------------------------------------------------
 # App
 # ---------------------------------------------------------------------------
 
@@ -481,6 +584,12 @@ app = FastAPI(
     ),
     lifespan=lifespan,
 )
+
+# Added before TrustedHostMiddleware on purpose: add_middleware puts each new
+# middleware outside those already added, so the Host check below runs first.
+# A foreign Host gets 400 with its body unread, whatever its size, and only a
+# loopback Host's body is counted here.
+app.add_middleware(BodySizeLimitMiddleware, max_body_bytes=_MAX_REQUEST_BODY_BYTES)
 
 # Host header allow-list (DNS rebinding). Binding to 127.0.0.1 keeps other
 # machines out, not a web page the local user visits: a page on
