@@ -12,12 +12,15 @@
 # flags set server.address, server.headless and browser.gatherUsageStats, which
 # outrank it; of the values below only client.showErrorDetails and
 # server.allowedHosts change its behaviour there.
-# tests/test_streamlit_config_binds_loopback.py pins the five values below.
+# tests/test_streamlit_config_binds_loopback.py pins the five values below, and
+# fails if this file, Dockerfile.demo or docker-compose.yml sets the Host list
+# below or any setting that test names as widening which pages may open the
+# WebSocket.
 
 [server]
 address = "127.0.0.1"
-# The Host names that may open the WebSocket (/_stcore/stream) every session
-# runs over; the port in the Host header is ignored. Binding 127.0.0.1 stops
+# The Host names that may open the WebSocket (/_stcore/stream) that the demo's
+# browser sessions run over; the port in the Host header is ignored. Binding 127.0.0.1 stops
 # other hosts, but not a web page the local user visits whose own name is
 # re-pointed at 127.0.0.1 (DNS rebinding): its WebSocket arrives with that name
 # as Host, and with this list empty, streamlit's default, it is accepted. With

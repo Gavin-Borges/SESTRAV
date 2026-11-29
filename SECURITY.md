@@ -361,7 +361,7 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
       the pin stayed at 1.65.0. It was given as the reason the demo lock could not move,
       and raising the pin to 1.66.1 is how the lock moved.
     - That `pip install ".[demo]"` (the route `USAGE.md` documents) resolves Pillow 12.x.
-      The `[demo]` extra declares `streamlit>=1.54.0` with no upper bound, so a fresh
+      The `[demo]` extra then declared `streamlit>=1.54.0` with no upper bound, so a fresh
       resolve can select streamlit 1.66.1 and Pillow 13.0.0, and
       `uv pip compile pyproject.toml --extra demo` does, for Python 3.11 and 3.13 on Linux
       and on Windows (measured 2026-10-22T20:38Z).

@@ -22,8 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   Binding `127.0.0.1` keeps other hosts out but not a page the local user visits: once the
   page's own name resolves to `127.0.0.1`, the browser connects to the loopback port with
   that name as `Host` and the page's origin as `Origin`, and with `server.allowedHosts`
-  empty, streamlit's default, streamlit accepts the WebSocket that every session runs
-  over. Measured on loopback with streamlit 1.66.1 (the demo lock's pin), from exports of
+  empty, streamlit's default, streamlit accepts the WebSocket that the demo's browser
+  sessions run over. Measured on loopback with streamlit 1.66.1 (the demo lock's pin), from exports of
   the previous tree and of this one, launching `streamlit run app/demo.py`: a handshake
   shaped that way got 101 on the previous tree, and with a probe script beside its config
   a session and the script's output; with this change it got HTTP 403, as did the same
@@ -58,7 +58,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   rises from 1.54.0 to 1.61.0; the demo lock already pins 1.66.1 and does not change.
   `tests/test_streamlit_config_binds_loopback.py` pins the list, with weakened copies
   (absent, empty, `"*"`, an extra name), and fails if the floor admits any release from
-  1.54.0 to 1.60.0. `docs/threat_model.md` gains a dated paragraph and a T8 row, and
+  1.54.0 to 1.60.0. It also fails if that config sets a key that widens which pages may
+  open the WebSocket (`server.enableCORS`, `server.corsAllowedOrigins`,
+  `browser.serverAddress`, `server.scriptHealthCheckEnabled`, `global.developmentMode`),
+  or if `Dockerfile.demo` or `docker-compose.yml` sets one of them or the Host list as a
+  flag or an environment variable, in any of the three spellings above.
+  `docs/threat_model.md` gains a dated paragraph and a T8 row, and
   its section 3 names a web page the local user's browser loads as untrusted.
   `SECURITY.md`'s websockets risk acceptance (GHSA-6m5v-9gmr-5665) gains a dated note: the
   advisory's frame pattern is not reachable from a page, by inference from the browser's

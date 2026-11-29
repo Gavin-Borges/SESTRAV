@@ -9,8 +9,8 @@ allow-list or any of the three quieter settings beside them, moves.
 
 Binding loopback does not stop a web page the local user visits whose own name
 is re-pointed at 127.0.0.1 (DNS rebinding). server.allowedHosts, which streamlit
-added in 1.61.0, lets only the listed Host names open the WebSocket every
-session runs over, so the pin is the exact list: an empty list (streamlit's
+added in 1.61.0, lets only the listed Host names open the WebSocket that the
+demo's browser sessions run over, so the pin is the exact list: an empty list (streamlit's
 default) or "*" would admit a rebound page again, and each added name is one
 more name a rebound page could carry where an attacker controls its DNS.
 
@@ -100,6 +100,111 @@ def test_the_check_rejects_each_weakened_setting(label: str, text: str) -> None:
 
 def test_the_check_accepts_the_expected_settings() -> None:
     assert _violations(_GOOD) == []
+
+
+# Settings that, in streamlit 1.66.1, widen which pages may open the demo's
+# WebSocket. server.enableCORS = false admits any Origin, as does
+# global.developmentMode = true; browser.serverAddress and
+# server.corsAllowedOrigins add allowed Origins
+# (streamlit/web/server/server_util.py); server.scriptHealthCheckEnabled = true
+# adds an HTTP route that runs the script without checking the Host. The
+# defaults are safe, so the tracked config must not set any of them.
+WIDENING_KEYS = (
+    ("server", "enableCORS"),
+    ("server", "corsAllowedOrigins"),
+    ("server", "scriptHealthCheckEnabled"),
+    ("browser", "serverAddress"),
+    ("global", "developmentMode"),
+)
+
+
+def _widening_keys_set(text: str) -> list[str]:
+    data = tomllib.loads(text)
+    return [
+        f"{section}.{key}"
+        for section, key in WIDENING_KEYS
+        if isinstance(data.get(section), dict) and key in data[section]
+    ]
+
+
+def test_config_beside_the_demo_script_sets_no_widening_key() -> None:
+    assert _widening_keys_set(SCRIPT_LEVEL_CONFIG.read_text(encoding="utf-8")) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _GOOD.replace(_HOSTS, _HOSTS + "enableCORS = false\n"),
+        _GOOD.replace(_HOSTS, _HOSTS + 'corsAllowedOrigins = ["https://page.example"]\n'),
+        _GOOD.replace(_HOSTS, _HOSTS + "scriptHealthCheckEnabled = true\n"),
+        _GOOD + 'serverAddress = "demo.example"\n',
+        _GOOD + "[global]\ndevelopmentMode = true\n",
+    ],
+)
+def test_the_widening_check_rejects_each_key(text: str) -> None:
+    assert _widening_keys_set(text), text
+
+
+# Command-line flags and STREAMLIT_* environment variables outrank the tracked
+# config, so the container launch files must not set the Host list or any
+# widening key either. Each setting has three spellings that streamlit 1.66.1
+# reads: the flag (--server.allowedHosts), its config environment name
+# (STREAMLIT_SERVER_ALLOWED_HOSTS) and click's automatic one for the run
+# command (STREAMLIT_RUN_SERVER_ALLOWEDHOSTS). Lowercasing a line and dropping
+# its dots, dashes and underscores maps all three to one token. Comment lines
+# are skipped so that a file may explain why it sets none of them.
+LAUNCH_FILES = ("Dockerfile.demo", "docker-compose.yml")
+_OVERRIDE_TOKENS = ("serverallowedhosts",) + tuple(
+    (section + key).lower() for section, key in WIDENING_KEYS
+)
+
+
+def _overrides(text: str) -> list[str]:
+    found: list[str] = []
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        squashed = line.lower().replace(".", "").replace("-", "").replace("_", "")
+        found.extend(t for t in _OVERRIDE_TOKENS if t in squashed)
+    return found
+
+
+@pytest.mark.parametrize("name", LAUNCH_FILES)
+def test_the_container_launch_files_override_none_of_these_settings(name: str) -> None:
+    path = REPO_ROOT / name
+    assert path.is_file(), f"{name} moved; point LAUNCH_FILES at its new path"
+    assert _overrides(path.read_text(encoding="utf-8")) == [], name
+
+
+_CMD = (
+    'CMD ["streamlit", "run", "app/demo.py", "--server.port=8501",\n'
+    '     "--server.address=0.0.0.0", "--server.headless=true",\n'
+    '     "--browser.gatherUsageStats=false"]\n'
+)
+_ENV = "    environment:\n      - STREAMLIT_BROWSER_GATHER_USAGE_STATS=false\n"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _CMD.replace('"--server.headless=true"', '"--server.allowedHosts=*"'),
+        _ENV + "      - STREAMLIT_SERVER_ALLOWED_HOSTS=*\n",
+        _ENV + "      - STREAMLIT_RUN_SERVER_ALLOWEDHOSTS=*\n",
+        _CMD.replace('"--server.headless=true"', '"--server.enableCORS=false"'),
+        _ENV + "      - STREAMLIT_SERVER_ENABLE_CORS=false\n",
+        _ENV + "      - STREAMLIT_SERVER_CORS_ALLOWED_ORIGINS=https://page.example\n",
+        _CMD.replace('"--server.headless=true"', '"--server.scriptHealthCheckEnabled=true"'),
+        _CMD.replace('"--server.headless=true"', '"--browser.serverAddress=demo.example"'),
+        _ENV + "      - STREAMLIT_GLOBAL_DEVELOPMENT_MODE=true\n",
+    ],
+)
+def test_the_override_check_rejects_each_spelling(text: str) -> None:
+    assert _overrides(text), text
+
+
+def test_the_override_check_accepts_the_shipped_flags_and_comments() -> None:
+    comment = "# Never pass --server.allowedHosts or STREAMLIT_SERVER_ENABLE_CORS here.\n"
+    assert _overrides(_CMD + _ENV + comment) == []
 
 
 # Every streamlit release from 1.54.0 (the [demo] floor before 2026-11-29) to
