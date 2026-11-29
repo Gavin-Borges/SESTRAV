@@ -1524,3 +1524,133 @@ def test_the_live_locks_have_no_unread_line(capsys):
     out = capsys.readouterr().out
     assert code == 0, out
     assert "; 0 UNREAD lock line(s)" in out
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # `===` takes any text, and pip reads an archive extension as a local file.
+        "six===1.0.tar.gz",
+        "six===../vendor/six",
+        "six==1.0+x.tar.gz",  # a PEP 440 version, and still a local file to pip
+        "six===not-a-version",
+        # A ${VAR} on an option-only line, in an option of a pinned line, and in a marker.
+        "--pre ${EXTRA}",
+        "six==1.0 --hash=sha256:${H}",
+        "six==1.0 ; python_version < '${PY}'",
+    ],
+)
+def test_a_line_pip_could_resolve_to_something_else_is_unread(tmp_path, capsys, line):
+    locks = write_lock(tmp_path, "attrs==25.0.0 \\\n" + _HASH + line + "\n")
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": []})
+    assert code == 2, out
+    assert has_unread(out, 3), out
+    assert "1 UNREAD lock line(s)" in out
+
+
+def test_every_unread_line_of_every_lock_is_reported(tmp_path, capsys):
+    locks = write_tree(tmp_path, {"a.txt": [], "b.txt": []}, {"six": "o/r"})
+    (tmp_path / "a.txt").write_text("six>=1.0\nsix\n", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("-e .\n", encoding="utf-8")
+    code, out = run_main(tmp_path, capsys, locks, {})
+    assert code == 2, out
+    assert "3 UNREAD lock line(s)" in out
+    assert sum(1 for line in out.splitlines() if line.startswith("UNREAD ")) == 3
+
+
+def test_the_unread_verdict_keeps_the_other_reasons_to_read_further(tmp_path, capsys):
+    locks = write_tree(tmp_path, {"lock.txt": []}, {"six": "o/r", "attrs": "o/s"})
+    body = "six==1.0 \\\n" + _HASH + "attrs==25.0.0 \\\n" + _HASH + "six>=1.0\n"
+    (tmp_path / "lock.txt").write_text(body, encoding="utf-8")
+    code, out = run_main(tmp_path, capsys, locks, {
+        "o/r": [adv(GHSA_A, vuln("six", "< 2.0")), adv(GHSA_B, vuln("pytorch", "< 3.0"))],
+        "o/s": watch.Listing(None, "HTTP 403: Forbidden"),
+    })
+    verdict = out.splitlines()[-1]
+    assert code == 2, out
+    assert verdict.startswith("NOT CERTIFIED: 1 lock line(s) could not be read")
+    assert " 1 repository listing(s) failed too." in verdict
+    assert " FINDINGS are listed above too" in verdict
+    assert "READ BY HAND: 1 advisory entr(ies)" in verdict and GHSA_B in verdict
+
+
+@pytest.mark.parametrize("accept", [False, True], ids=["unaccepted", "accepted"])
+def test_the_unread_verdict_mentions_findings_only_when_there_are_some(
+    tmp_path, capsys, accept
+):
+    accepted = _acceptance(GHSA_A, "six", "lock.txt") if accept else ""
+    locks = write_tree(tmp_path, {"lock.txt": []}, {"six": "o/r"}, accepted=accepted)
+    (tmp_path / "lock.txt").write_text("six==1.0 \\\n" + _HASH + "six>=1.0\n", encoding="utf-8")
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": [adv(GHSA_A, vuln("six", "< 2.0"))]})
+    verdict = out.splitlines()[-1]
+    assert code == 2, out
+    assert ("FINDINGS are listed above too" in verdict) is (not accept), verdict
+    assert "failed too" not in verdict
+
+
+@pytest.mark.parametrize(
+    ("rng", "pinned"),
+    [
+        (">= 2.0, < 1.0, < 3.0", "0.5"),  # the tightest upper bound is the lowest
+        (">= 1.0, <= 1.0, < 1.0", "0.5"),  # of two equal upper bounds, the strict one
+        (">= 1.0, > 1.0, <= 1.0", "0.5"),  # and the same for lower bounds
+        ("> 1.0, >= 3.0, >= 0.5, < 2.0", "0.1"),  # the tightest lower bound is the highest
+    ],
+)
+def test_the_tightest_bounds_decide_whether_a_range_is_empty(rng, pinned):
+    assert watch.classify(rng, None, pinned) == (
+        watch.UNPARSABLE, "range: no version satisfies every clause")
+
+
+def test_one_named_version_satisfying_every_clause_is_enough():
+    # 2.0+x satisfies both `= 2.0` and `= 2.0+x`, so the range is not empty.
+    assert watch.classify("= 2.0, = 2.0+x", None, "3.0") == (
+        watch.UNDETERMINED, "single-version-pin-unproven")
+
+
+@pytest.mark.parametrize("order", list(itertools.permutations(["< 2.0", "= 0.5", "junk"])))
+def test_beside_an_in_range_row_only_the_strongest_doubt_is_kept(order):
+    result = watch.evaluate(
+        pins(six="1.0"), repo_map({"six": "o/r"}),
+        {"o/r": [adv(GHSA_A, *(vuln("six", rng) for rng in order))]},
+    )
+    assert [(row.status, row.range_text) for row in result.rows] == [
+        (watch.IN_RANGE, "< 2.0"), (watch.UNDETERMINED, "= 0.5")]
+
+
+@pytest.mark.parametrize(
+    "patched",
+    ["1.26.19 (backport)", "2.2.2; 1.26.19", "2.2.2, `1.26.19` (backport)",
+     "urllib3 1.26.19.", "2.2.2/v1.26.19"],
+)
+def test_a_version_in_an_unreadable_clause_still_doubts_a_pin_below_the_range(patched):
+    status, rule = watch.classify(">= 2.0.0, < 2.2.2", patched, "1.26.18")
+    assert (status, watch.rule_name(rule)) == (
+        watch.UNDETERMINED, "below-range-patched-above-pin"), rule
+    assert "an unreadable clause writes 1.26.19, at or below" in rule
+
+
+@pytest.mark.parametrize(
+    ("patched", "pinned"),
+    [
+        ("1.26.19 (backport)", "1.26.19"),  # at the written version
+        ("1.26.19 (backport)", "1.25.0"),  # another release line
+        ("2.2.2 (main)", "1.26.18"),  # written above the lower bound
+        ("1.26.x", "1.26.18"),  # no PEP 440 version is written
+        ("see CVE-2026-0001", "1.26.18"),
+    ],
+)
+def test_an_unreadable_clause_raises_no_other_doubt_below_the_range(patched, pinned):
+    assert watch.classify(">= 2.0.0, < 2.2.2", patched, pinned) == (watch.FIXED, "out-of-range")
+
+
+def test_a_written_version_above_the_lower_bound_is_the_ordinary_shape():
+    # Introduced in 2.0.5, fixed in 2.0.9: 2.0.1 predates the defect.
+    assert watch.classify(">= 2.0.5, < 2.2.2", "2.0.9 (backport)", "2.0.1") == (
+        watch.FIXED, "out-of-range")
+
+
+def test_a_version_in_an_unreadable_clause_never_resolves_a_pin():
+    status, rule = watch.classify(">= 1.0", "1.5 (backport)", "2.0")
+    assert (status, watch.rule_name(rule)) == (watch.IN_RANGE, "in-range")
+    assert watch.versions_in_unusable_clauses("1.5, 2.0 (main), >= 3.0") == [Version("2.0")]

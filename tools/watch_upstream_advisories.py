@@ -22,13 +22,16 @@ Pins: every lock tools/audit_all_locks.discover_locks() returns (the hash-pinned
 of tools/check_hash_pins.py). Each is read as tools/check_hash_pins.py reads it for pip
 (byte-order mark, line joining, comments, where a line's options start), so an indented or
 spaced pin counts, and so does every version of a package one lock pins twice under
-different markers (markers are not evaluated). A pin is a requirement with exactly one
-`==` or `===` specifier and no wildcard. These are UNREAD: any other requirement (a URL,
-path or direct reference, a range, a bare name, a wildcard), an `-r` include, an `-e`
-editable, an option-only line that does not parse, any line with a `${VAR}` reference, and
-a file with a coding declaration or bytes that do not decode. Each is printed and the run
-cannot exit 0. Other option-only lines (`-c` constraints, index and hash switches) pin
-nothing and are ignored. Names are compared in PEP 503 form everywhere.
+different markers (markers are not evaluated). A pin is a plain requirement (as
+check_hash_pins defines it: name, extras, specifiers) with exactly one `==` or `===`
+specifier, no wildcard, and a PEP 440 version. These are UNREAD: any other requirement (a
+URL, path or direct reference, text ending in an archive extension such as
+`===1.0.tar.gz`, which pip installs as a local file, a range, a bare name, a wildcard, a
+version that is not PEP 440), an `-r` include, an `-e` editable, an option-only line that
+does not parse, any line with a `${VAR}` reference, and a file with a coding declaration
+or bytes that do not decode. Each is printed and the run cannot exit 0. Other option-only
+lines (`-c` constraints, index and hash switches) pin nothing and are ignored. Names are
+compared in PEP 503 form everywhere.
 
 Map: environments/upstream_repos.toml. `[repos]` maps a package to the "owner/repo" its
 own metadata names; `[unmapped]` records, with a reason, a package this script cannot
@@ -131,21 +134,25 @@ is UNDETERMINED, not IN_RANGE.
                 and the patched versions do not resolve it.
                 below-range-patched-above-pin: the pin is outside the range, yet a
                 patched version at or below the lower bound is on the pin's release line
-                and above the pin.
+                and above the pin. Here, and only here, a patched clause that names no
+                fix is read too (`1.26.19 (backport)`, `2.2.2; 1.26.19`): every run of
+                ASCII letters, digits and `. ! + _ -` in it that is a PEP 440 version
+                once those punctuation marks are stripped from its ends.
                 above-range-patched-unresolved: the pin is above an upper bound (`<`,
                 `<=`), the entry has a patched-versions text, and it does not resolve
                 the pin: `< 3.0` patched `3.2` does not clear 3.1, and a text naming no
                 version clears nothing above the range.
                 single-version-pin-unproven: a `= X` clause stands beside others, the
                 pin is outside the range, neither of the two rules above applies, and the
-                pin is not both above X and resolved by the patched versions.
+                patched versions do not resolve it (only versions above X count).
                 pin-epoch-unproven: the pin has a non-zero epoch and would read FIXED.
                 No range or patched version read here carries an epoch, so none of their
                 comparisons proves anything about such a pin.
-- UNPARSABLE    the range (or the pinned version) does not parse, or no version satisfies
-                every clause of the range (`>= 2.0, < 1.0`, `= 1.0, = 2.0`) and the pin
-                does not read IN_RANGE. Printed verbatim, with non-ASCII escaped, and
-                never counted clean. A range or patched version that carries an epoch
+- UNPARSABLE    the range does not parse, or no version satisfies every clause of it
+                (`>= 2.0, < 1.0`, `= 1.0, = 2.0`) and the pin does not read IN_RANGE; or
+                classify() was handed a pinned version that is not PEP 440 (a lock line
+                with one is UNREAD). Printed verbatim, with non-ASCII escaped, and never
+                counted clean. A range or patched version that carries an epoch
                 (`1!2.0`) is not read: the range is UNPARSABLE and the patched clause
                 names no version.
 
@@ -179,6 +186,10 @@ IN_RANGE row, the strongest UNDETERMINED or UNPARSABLE row of another entry is r
 as a second row, so accepting the advisory cannot hide it. The exceptions are
 above-range-patched-unresolved and below-range-patched-above-pin: each asks only whether
 a pin outside one entry's range is still affected, and the IN_RANGE entry answers that.
+The three single-version-pin-* rules are not excepted, although the same argument could
+be made for them: an `= X` entry says which release upstream assessed, and the watch
+keeps that doubt in view. The cost is that an advisory mixing such an entry with the one
+that holds the pin cannot be cleared by acceptance alone.
 
 FEED VISIBILITY (--feed)
 ------------------------
@@ -195,6 +206,14 @@ as a finding only when it is accepted for every lock that pins it; an UNDETERMIN
 annotated but still counts, including one beside an accepted IN_RANGE row. The register
 schema carries no expiry field, so the row shows the entry's register_entry pointer, which
 is where the re-review trigger lives.
+
+So no acceptance clears an UNDETERMINED row. On the live run of 2026-11-29, four rows read
+above-range-patched-unresolved for pins above the first patched version GitHub's global
+database gave that day: aiohttp 3.14.2 (GHSA-mfx4-hv73-q22v), GitPython 3.1.57
+(GHSA-3f7w-8rr8-f37f and GHSA-539m-9xh6-q6rr) and pillow 12.1.1 (GHSA-cfh3-3jmp-rvhc). The
+repository advisories' patched text is malformed there (`<= 3.1.57`, `Pillow 12.1.1`) or
+names another release (`4.14.2`), so those rows recur until upstream corrects it. This
+watch does not read the global database's patched versions.
 
 OUTPUT
 ------
@@ -278,6 +297,10 @@ _PRECEDENCE = {IN_RANGE: 3, UNDETERMINED: 2, UNPARSABLE: 1, FIXED: 0}
 ABOVE_RANGE_RULE = "above-range-patched-unresolved"
 BELOW_RANGE_RULE = "below-range-patched-above-pin"
 # Doubts about a pin OUTSIDE one entry's range, answered when another entry holds the pin.
+# The single-version-pin-* rules are left out on purpose, though the same argument could be
+# made for them: an `= X` entry says which release upstream assessed, and the watch keeps
+# that doubt beside an accepted row. Widening this set is a maintainer decision, since it
+# lets an acceptance clear more.
 _ANSWERED_BY_IN_RANGE = frozenset({ABOVE_RANGE_RULE, BELOW_RANGE_RULE})
 
 NAME_MATCH = "NAME"
@@ -294,6 +317,8 @@ _HYPHEN_RANGE_RE = re.compile(r"^(\S+)\s+-\s+(\S+)$")
 _AND_EARLIER_RE = re.compile(r"^(\S+)\s+and\s+(?:earlier|below|lower|prior)$", re.IGNORECASE)
 _BARE_VERSION_RE = re.compile(r"^v?[0-9][0-9A-Za-z.!+_-]*$")
 _PATCHED_CLAUSE_RE = re.compile(r"^(?:>=|==|=)?\s*([^\s,<>=!~]+?)\+?$")
+# A run of characters a version can be written with, inside a clause that is not one.
+_VERSION_RUN_RE = re.compile(r"[0-9A-Za-z.!+_-]+")
 # PEP 508's distribution-name pattern. An advisory entry whose name fails it (free text,
 # such as a sentence naming the project) is matched by repository, never by name.
 _DIST_NAME_RE = re.compile(r"^([A-Z0-9]|[A-Z0-9][A-Z0-9._-]*[A-Z0-9])$", re.IGNORECASE)
@@ -405,14 +430,21 @@ def _pin_or_problem(line: str) -> tuple[tuple[str, str] | None, str]:
         if values.requirement or values.editable:
             return None, "an include or editable, which this watch does not follow"
         return None, ""
+    # pip reads a URL, a path or text ending in an archive extension as that artifact,
+    # whatever it looks like to a requirement parser (`six===1.0.tar.gz`).
+    if not hash_pins._is_plain_requirement(requirement.split(";", 1)[0].strip()):
+        return None, "not a plain project-name requirement"
     try:
         parsed = Requirement(requirement)
     except (InvalidRequirement, ValueError):  # `===1,<` raises InvalidSpecifier instead
         return None, "not a name==version requirement"
     specifiers = list(parsed.specifier)
-    if (parsed.url or len(specifiers) != 1 or specifiers[0].operator not in ("==", "===")
-            or "*" in specifiers[0].version):
+    if len(specifiers) != 1 or specifiers[0].operator not in ("==", "==="):
         return None, "no single exact version pin"
+    try:
+        Version(specifiers[0].version)  # refuses a wildcard, and the text `===` accepts
+    except InvalidVersion:
+        return None, "the pinned version is not PEP 440"
     return (normalize(parsed.name), specifiers[0].version), ""
 
 
@@ -528,6 +560,23 @@ def parse_patched(text: object) -> tuple[list[Version], int]:
     return out, unusable
 
 
+def versions_in_unusable_clauses(text: object) -> list[Version]:
+    """Every PEP 440 version written in a patched clause parse_patched cannot read.
+
+    These never resolve a pin. They only raise below-range-patched-above-pin.
+    """
+    out: list[Version] = []
+    for part in ("" if text is None else str(text)).split(","):
+        if not parse_patched(part)[1]:
+            continue
+        for run in _VERSION_RUN_RE.findall(part):
+            try:
+                out.append(Version(run.strip(".!+_-")))
+            except InvalidVersion:
+                continue
+    return out
+
+
 # A fix's RELEASE LINE is the series it was released for: its epoch and its release minus
 # the last component, never shorter than one component. 1.7.4 is on line 1.7, 7.31.1 on
 # 7.31, 5.11 on 5, and a fix spelt `3` on line 3. Why that granularity: the two backport
@@ -598,7 +647,8 @@ def classify(range_text: object, patched_text: object, version: str) -> tuple[st
         return UNPARSABLE, f"pinned version {version!r} is not PEP 440"
     patched, unusable = parse_patched(patched_text)
     listed = bool(str(patched_text or "").strip())
-    status, rule, note = _classify(clauses, spec, pin, patched, unusable, listed)
+    mentioned = versions_in_unusable_clauses(patched_text)
+    status, rule, note = _classify(clauses, spec, pin, patched, unusable, listed, mentioned)
     if status != IN_RANGE and unsatisfiable(clauses):
         status, rule, note = UNPARSABLE, "range: no version satisfies every clause", ""
     elif status == FIXED and pin.epoch:
@@ -739,15 +789,18 @@ def unsatisfiable(clauses: Sequence[tuple[str, Version]]) -> bool:
 
 _THROUGH_BASE_NOTE = "patched: also resolves its base release {}, which the range holds"
 _SET_ASIDE_NOTE = "patched: set aside {}, at or below the range's lower bound {}"
+_MENTIONED_NOTE = ("patched: an unreadable clause writes {}, at or below the range's lower "
+                   "bound {}")
 
 
 def _classify(
     clauses: list[tuple[str, Version]], spec: SpecifierSet, pin: Version,
-    patched: list[Version], unusable: int, listed: bool,
+    patched: list[Version], unusable: int, listed: bool, mentioned: list[Version],
 ) -> tuple[str, str, str]:
     """(status, rule name, patched note). The note is kept only where patched decided.
 
     ``listed``: the entry has a patched-versions text, whether or not it names a version.
+    ``mentioned``: the versions written in its unreadable clauses.
     """
     floor = lower_bound(clauses)
     # A version at or below the lower bound cannot be the fix for the versions above it.
@@ -780,11 +833,17 @@ def _classify(
     if not in_range(pin, clauses, spec):
         if any(pin < fix and on_line(pin, release_line(fix)) for fix in set_aside):
             return UNDETERMINED, BELOW_RANGE_RULE, note
+        written = [fix for fix in mentioned if floor is not None and Version(fix.public) <= floor
+                   and pin < fix and on_line(pin, release_line(fix))]
+        if written:
+            found = _MENTIONED_NOTE.format(", ".join(str(fix) for fix in written), floor)
+            return UNDETERMINED, BELOW_RANGE_RULE, f"{note}; {found}" if note else found
         above = any(op in ("<", "<=") and not _holds(op, bound, pin) for op, bound in clauses)
         if above and listed and not resolved:
             return UNDETERMINED, ABOVE_RANGE_RULE, note
-        named = [bound for op, bound in clauses if op == "=="]
-        if named and not (resolved and pin > max(named)):
+        # No "is the pin above X" test is needed: whatever resolved it is above the lower
+        # bound, which is at least every `= X`.
+        if any(op == "==" for op, _ in clauses) and not resolved:
             return UNDETERMINED, "single-version-pin-unproven", note
         return FIXED, "out-of-range", ""
     if not _inside(pin, clauses, spec):  # inside only through its base release
@@ -1235,9 +1294,12 @@ class Report:
         if self.unread:
             failed = (f" {len(self.unchecked)} repository listing(s) failed too."
                       if self.unchecked else "")
+            findings = (" FINDINGS are listed above too: see the IN_RANGE, UNDETERMINED and "
+                        "UNPARSABLE lines."
+                        if any(row.is_finding for row in self.evaluation.rows) else "")
             return (f"NOT CERTIFIED: {len(self.unread)} lock line(s) could not be read (the "
                     f"UNREAD lines above), so what they install was not checked." + failed
-                    + self.unmatched_note())
+                    + findings + self.unmatched_note())
         if self.offline:
             return ("OFFLINE: enumeration only; no repository was queried, so this is no "
                     "evidence about advisories.")
