@@ -68,7 +68,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `SECURITY.md`'s websockets risk acceptance (GHSA-6m5v-9gmr-5665) gains a dated note: the
   advisory's frame pattern is not reachable from a page, by inference from the browser's
   WebSocket API and not measured, and the acceptance, its expiry and its re-review
-  triggers do not change. The FastAPI service is not changed here.
+  triggers do not change. A second dated note in its Scope records that `main` has pinned
+  websockets 17.4 since #848, so the entry's 16.1.1 readings are as of 2026-11-28 and what
+  it still accepts is the sans-I/O path 17.4 does not bound. The FastAPI service is not
+  changed here.
 - **A bare `streamlit run app/demo.py` binds loopback from any working directory, and
   `docs/threat_model.md` no longer says that it always did.** With `server.address` unset,
   streamlit 1.66.1, the demo lock's pin, binds the dual-stack wildcard `::`, or `0.0.0.0`
