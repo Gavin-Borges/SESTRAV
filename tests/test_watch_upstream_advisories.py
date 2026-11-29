@@ -483,8 +483,9 @@ def test_each_clause_holds_by_ordering_or_its_own_membership(rng, patched, pinne
         # Side effect of the clause-by-clause reading, fail-closed by design: a range no
         # public version is inside still holds a local version clause by clause.
         ("> 2.0rc1, <= 2.0rc1", None, "2.0rc1+cpu", watch.IN_RANGE, "in-range"),
-        # Its public version stays outside.
-        ("> 2.0rc1, <= 2.0rc1", None, "2.0rc1", watch.FIXED, "out-of-range"),
+        # Its public version stays outside, and the range describes nothing: not FIXED.
+        ("> 2.0rc1, <= 2.0rc1", None, "2.0rc1", watch.UNPARSABLE,
+         "range: no version satisfies every clause"),
     ],
 )
 def test_an_empty_range_that_holds_a_local_version_reads_in_range(
@@ -1151,7 +1152,375 @@ def test_the_map_is_not_a_lock_and_the_watch_reads_every_live_pin():
     # Second instrument: the name parser the pip-audit gate scopes findings with.
     locks = audit_all_locks.discover_locks()
     assert watch.DEFAULT_MAP_FILE not in locks
-    read = watch.collect_pins(locks, REPO_ROOT)
+    read, unread = watch.collect_pins(locks, REPO_ROOT)
     names = set().union(*(advisories.parse_lockfile_packages(REPO_ROOT / lock) for lock in locks))
+    assert unread == []
     assert read, "no pin read from the live locks"
     assert set(read) == names
+
+
+# --------------------------------------------------------------------------- unsatisfiable
+
+
+@pytest.mark.parametrize("patched", [None, "9.0"])
+@pytest.mark.parametrize(
+    ("rng", "pinned"),
+    [
+        (">= 2.0, < 1.0", "1.5"),
+        (">= 2.0, < 1.0", "3.0"),
+        ("> 1.0, < 1.0", "1.0"),
+        (">= 1.0, < 1.0", "1.0"),
+        ("> 2.0, <= 2.0", "2.0"),
+        (">= 2.0, <= 2.0, != 2.0", "2.0"),
+        ("> 1.0, >= 3.0, < 2.0", "2.5"),
+        ("= 1.0, = 2.0", "1.5"),
+        ("= 1.0, = 2.0", "3.0"),
+        ("= 2.0, != 2.0", "3.0"),
+        ("= 1.0, > 2.0", "3.0"),
+        ("2.0 - 1.0", "1.5"),
+    ],
+)
+def test_a_range_no_version_satisfies_is_unparsable_never_fixed(rng, patched, pinned):
+    status, rule = watch.classify(rng, patched, pinned)
+    assert status == watch.UNPARSABLE, (status, rule)
+    assert rule.startswith("range: no version satisfies every clause"), rule
+
+
+@pytest.mark.parametrize(
+    ("rng", "pinned", "status"),
+    [
+        # Narrow ranges one version satisfies are read as before.
+        (">= 2.0, <= 2.0", "2.0", watch.IN_RANGE),
+        (">= 2.0, <= 2.0.0", "3.0", watch.FIXED),
+        (">= 2.0rc1, < 2.0", "2.0", watch.FIXED),
+        (">= 2.0, <= 2.0, != 2.1", "3.0", watch.FIXED),
+        ("> 2.0, < 2.1", "3.0", watch.FIXED),
+    ],
+)
+def test_a_narrow_range_one_version_satisfies_is_not_unsatisfiable(rng, pinned, status):
+    assert watch.classify(rng, None, pinned)[0] == status
+
+
+def test_an_unsatisfiable_range_fails_the_run_end_to_end(tmp_path, capsys):
+    locks = write_tree(tmp_path, {"lock.txt": ["six==1.5"]}, {"six": "o/r"})
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": [
+        adv(GHSA_A, vuln("six", ">= 2.0, < 1.0"))]})
+    assert code == 1
+    assert f"UNPARSABLE   {GHSA_A}" in out
+    assert "OK:" not in out
+
+
+# --------------------------------------------------------------------------- above the range
+
+
+@pytest.mark.parametrize(
+    ("rng", "patched", "pinned"),
+    [
+        ("< 3.0", "3.2", "3.1"),
+        ("<= 2.0", "2.5", "2.1"),
+        (">= 1.0, < 1.5", "1.5.1", "1.5"),
+        ("1.0 - 2.0", "2.5", "2.1"),
+        (">= 2.0, < 2.5.0", "2.5.0, 3.1", "2.6"),  # no listed fix on the pin's line
+        ("< 2.0", "2.0 (unreleased)", "3.0"),  # the list names no version
+        ("< 2.0", "< 2.0", "3.0"),
+        (">= 2.0, < 2.5", "1.9", "2.6"),  # the only fix is below the range it should close
+    ],
+)
+def test_a_pin_above_the_range_is_not_fixed_while_the_patched_list_leaves_it_open(
+    rng, patched, pinned
+):
+    status, rule = watch.classify(rng, patched, pinned)
+    assert status == watch.UNDETERMINED, (status, rule)
+    assert watch.rule_name(rule) == "above-range-patched-unresolved", rule
+
+
+@pytest.mark.parametrize(
+    ("rng", "patched", "pinned"),
+    [
+        ("< 3.0", "3.2", "3.2"),  # at the listed fix
+        ("< 3.0", None, "3.1"),  # no patched list: the range is all there is
+        ("< 3.0", "", "3.1"),
+        (">= 2.0, < 2.5", "2.6", "1.5"),  # below the range: never affected
+        ("< 3.0, != 2.5", "3.0", "2.5"),  # excluded by name, not above the range
+    ],
+)
+def test_a_pin_outside_the_range_stays_fixed_when_nothing_contradicts_it(rng, patched, pinned):
+    assert watch.classify(rng, patched, pinned) == (watch.FIXED, "out-of-range")
+
+
+def test_a_pin_between_the_range_and_the_fix_fails_the_run_end_to_end(tmp_path, capsys):
+    locks = write_tree(tmp_path, {"lock.txt": ["six==3.1"]}, {"six": "o/r"})
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": [
+        adv(GHSA_A, vuln("six", "< 3.0", "3.2"))]})
+    assert code == 1
+    assert f"UNDETERMINED {GHSA_A}" in out
+    assert "OK:" not in out
+
+
+# --------------------------------------------------------- fixes at or below the lower bound
+
+
+@pytest.mark.parametrize(
+    ("rng", "patched", "pinned", "status", "rule"),
+    [
+        (">= 2.0", "1.9", "2.5", watch.IN_RANGE, "in-range"),
+        (">= 2.0", "2.0", "2.5", watch.IN_RANGE, "in-range"),
+        ("> 2.0", "2.0", "2.5", watch.IN_RANGE, "in-range"),
+        (">= 2.0", "2.0+cpu", "2.5", watch.IN_RANGE, "in-range"),
+        (">= 2.5.3", "2.5.1, 3.0", "2.5.4", watch.IN_RANGE, "in-range"),
+        ("= 2.0", "1.9", "2.5", watch.UNDETERMINED, "single-version-pin-above-unresolved"),
+        ("= 2.0", "2.0", "2.5", watch.UNDETERMINED, "single-version-pin-above-unresolved"),
+        ("2.0", "1.9", "2.5", watch.UNDETERMINED, "single-version-pin-above-unresolved"),
+        # `= X` beside another clause still names one version.
+        ("= 2.0, = 2.0", None, "1.9", watch.UNDETERMINED, "single-version-pin-unproven"),
+        ("= 2.0, = 2.0", None, "2.5", watch.UNDETERMINED, "single-version-pin-unproven"),
+        ("= 2.0, < 3.0", None, "1.9", watch.UNDETERMINED, "single-version-pin-unproven"),
+        ("= 2.0, >= 1.0", "1.9", "2.5", watch.UNDETERMINED, "single-version-pin-unproven"),
+        # A fix for the pin's own line, listed below the range and above the pin.
+        (">= 2.0", "1.9", "1.5", watch.UNDETERMINED, "below-range-patched-above-pin"),
+        (">= 2.0, < 3.0", "1.9.4, 3.0", "1.9.2", watch.UNDETERMINED,
+         "below-range-patched-above-pin"),
+    ],
+)
+def test_a_fix_at_or_below_the_lower_bound_clears_nothing(rng, patched, pinned, status, rule):
+    got_status, got_rule = watch.classify(rng, patched, pinned)
+    assert (got_status, watch.rule_name(got_rule)) == (status, rule), got_rule
+
+
+@pytest.mark.parametrize(
+    ("rng", "patched", "pinned", "rule"),
+    [
+        (">= 2.0", "1.9, 2.3", "2.5", "lower-bound-only-patched"),  # 2.3 is above the bound
+        ("= 2.0", "1.9, 2.1", "2.5", "single-version-pin-above-patched"),
+        ("= 2.0, < 3.0", "3.0", "3.1", "out-of-range"),
+        (">= 2.0", "1.9", "1.9.5", "out-of-range"),  # at or above that line's listed fix
+        (">= 2.0, < 2.5", "1.9.1, 2.5", "1.5", "out-of-range"),  # another line's fix
+        (">= 2.14.0", "2.15.0", "2.13.0", "out-of-range"),  # the ordinary shape
+    ],
+)
+def test_a_fix_above_the_lower_bound_still_clears(rng, patched, pinned, rule):
+    got_status, got_rule = watch.classify(rng, patched, pinned)
+    assert (got_status, watch.rule_name(got_rule)) == (watch.FIXED, rule), got_rule
+
+
+def test_a_fix_below_the_lower_bound_fails_the_run_end_to_end(tmp_path, capsys):
+    locks = write_tree(tmp_path, {"lock.txt": ["six==2.5"]}, {"six": "o/r"})
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": [
+        adv(GHSA_A, vuln("six", ">= 2.0", "1.9"))]})
+    assert code == 1
+    assert f"IN_RANGE     {GHSA_A}" in out
+    assert "at or below the range" in out
+    assert "OK:" not in out
+
+
+# --------------------------------------------------------------------------- epochs
+
+
+@pytest.mark.parametrize(
+    ("rng", "patched", "pinned"),
+    [
+        ("< 2.0", None, "1!1.0"),
+        ("<= 2.0", "2.1", "1!1.0"),
+        (">= 1.0, < 2.0", None, "1!1.5"),
+        (">= 1.0", "2.0", "1!0.5"),
+        ("= 2.0", "2.1", "1!3.0"),
+    ],
+)
+def test_a_pin_with_an_epoch_is_never_fixed_by_bounds_without_one(rng, patched, pinned):
+    status, rule = watch.classify(rng, patched, pinned)
+    assert status == watch.UNDETERMINED, (status, rule)
+    assert watch.rule_name(rule) == "pin-epoch-unproven", rule
+
+
+def test_a_pin_with_an_epoch_inside_the_range_stays_in_range():
+    assert watch.classify(">= 2.0", None, "1!1.0") == (watch.IN_RANGE, "in-range")
+    assert watch.classify("< 2.0", None, "0!2.5")[0] == watch.FIXED  # epoch 0 is no epoch
+
+
+def test_a_locked_epoch_pin_fails_the_run_end_to_end(tmp_path, capsys):
+    locks = write_tree(tmp_path, {"lock.txt": ["six==1!1.0"]}, {"six": "o/r"})
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": [adv(GHSA_A, vuln("six", "< 2.0"))]})
+    assert code == 1
+    assert f"UNDETERMINED {GHSA_A}" in out
+
+
+# ------------------------------------------------------- accepted rows and their siblings
+
+
+@pytest.mark.parametrize(
+    ("sibling", "status"),
+    [
+        ("v6.5.5 (the fix) through current master", "UNPARSABLE"),
+        (">= 2.0, < 1.0", "UNPARSABLE"),
+        ("= 1.5", "UNDETERMINED"),
+    ],
+)
+@pytest.mark.parametrize("order", ["in-range-first", "sibling-first"])
+def test_an_acceptance_never_hides_an_unresolved_entry_of_the_same_advisory(
+    tmp_path, capsys, sibling, status, order
+):
+    entries = [vuln("six", "< 2.0"), vuln("six", sibling)]
+    if order == "sibling-first":
+        entries.reverse()
+    locks = write_tree(tmp_path, {"a.txt": ["six==1.0"]}, {"six": "o/r"},
+                       accepted=_acceptance(GHSA_A, "six", "a.txt"))
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": [adv(GHSA_A, *entries)]})
+    assert code == 1, out
+    assert any(line.startswith(f"{status:<12} {GHSA_A}") for line in out.splitlines()), out
+    assert any(line.startswith(f"IN_RANGE     {GHSA_A}") and "ACCEPTED in 1 of 1" in line
+               for line in out.splitlines()), out
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "pinned"),
+    [
+        # The sibling's only doubt is that its patched list is above the pin, which the
+        # entry holding the pin explains: adjacent ranges that name one final fix, the
+        # shape of fastapi's GHSA-f56c-v883-vx8r.
+        (vuln("six", ">= 1.0, < 2.0", "3.0"), vuln("six", ">= 2.0, < 3.0", "3.0"), "2.5"),
+        (vuln("six", ">= 1.0, < 2.0", "3.0"), vuln("six", ">= 2.0, < 3.0", "3.0"), "1.5"),
+        # And the mirror: below one entry's range, under a fix the other entry names.
+        (vuln("six", "< 1.7.4", "1.7.4"), vuln("six", ">= 1.8.0, < 1.8.2", "1.7.4, 1.8.2"),
+         "1.7.0"),
+    ],
+)
+def test_a_patched_list_doubt_another_entry_answers_adds_no_row(
+    tmp_path, capsys, first, second, pinned
+):
+    locks = write_tree(tmp_path, {"a.txt": [f"six=={pinned}"]}, {"six": "o/r"},
+                       accepted=_acceptance(GHSA_A, "six", "a.txt"))
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": [adv(GHSA_A, first, second)]})
+    assert code == 0, out
+    assert "UNDETERMINED 0 row(s)" in out
+
+
+# --------------------------------------------------------------------------- lock lines
+
+
+_HASH = "    --hash=sha256:" + "0" * 64 + "\n"
+
+
+def write_lock(tmp_path, body, encoding="utf-8"):
+    """One hand-written lock, for line shapes write_tree cannot produce."""
+    locks = write_tree(tmp_path, {"lock.txt": []}, {"six": "o/r", "attrs": "o/r"})
+    (tmp_path / "lock.txt").write_bytes(body.encode(encoding))
+    return locks
+
+
+def has_unread(out, number):
+    """Whether the report names line ``number`` of the fixture lock as UNREAD. Assembled, so
+    the line-citation gate does not read a fixture position as a citation."""
+    prefix = f"UNREAD       lock.txt:{number}: "
+    return any(text.startswith(prefix) for text in out.splitlines())
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "six == 1.0 \\\n" + _HASH,
+        "    six==1.0 \\\n" + _HASH,
+        "attrs==25.0.0 \\\n" + _HASH + "    six==1.0 \\\n" + _HASH,
+        "six===1.0 \\\n" + _HASH,
+        "six [extra] == 1.0 \\\n" + _HASH,
+        "six==1.0;python_version<'4' \\\n" + _HASH,
+        "six\\\n==1.0 \\\n" + _HASH,
+        "six==1.0 " + _HASH.strip() + "  # via attrs\n",
+    ],
+)
+def test_every_pinned_lock_line_pip_reads_is_read(tmp_path, capsys, body):
+    locks = write_lock(tmp_path, body)
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": [adv(GHSA_A, vuln("six", "< 2.0"))]})
+    assert code == 1, out
+    assert f"IN_RANGE     {GHSA_A}" in out
+    assert "six==1.0 " in out
+
+
+def test_a_byte_order_mark_does_not_hide_the_first_pin(tmp_path, capsys):
+    locks = write_lock(tmp_path, "six==1.0 \\\n" + _HASH, encoding="utf-8-sig")
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": [adv(GHSA_A, vuln("six", "< 2.0"))]})
+    assert code == 1, out
+    assert f"IN_RANGE     {GHSA_A}" in out
+
+
+def test_two_versions_of_one_package_in_one_lock_are_both_checked(tmp_path, capsys):
+    body = ('six==1.0 ; python_version < "3.12" \\\n' + _HASH
+            + 'six==3.0 ; python_version >= "3.12" \\\n' + _HASH)
+    locks = write_lock(tmp_path, body)
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": [adv(GHSA_A, vuln("six", "< 2.0"))]})
+    assert code == 1, out
+    assert "six==1.0 " in out
+    assert "FIXED 1 row(s)" in out
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "six @ https://example.invalid/six-1.0.tar.gz",
+        "https://example.invalid/six-1.0.tar.gz",
+        "./vendor/six",
+        "six>=1.0",
+        "six",
+        "six==1.*",
+        "six==1.0,>=0.9",
+        "six==1.0.tar.gz",
+        "six===1,<",  # packaging raises InvalidSpecifier here, not InvalidRequirement
+        "six==${SIX_VERSION}",
+        "-r other.txt",
+        "--requirement=other.txt",
+        "-e .",
+        "--no-such-option",
+    ],
+)
+@pytest.mark.parametrize("offline", [False, True])
+def test_a_lock_line_that_pins_no_readable_version_is_not_certified(
+    tmp_path, capsys, line, offline
+):
+    locks = write_lock(tmp_path, "attrs==25.0.0 \\\n" + _HASH + line + "\n")
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": []},
+                         extra=["--offline"] if offline else [])
+    assert code == 2, out
+    assert has_unread(out, 3), out
+    assert "1 UNREAD lock line(s)" in out
+    assert out.splitlines()[-1].startswith("NOT CERTIFIED: ")
+    assert "OK:" not in out
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["--index-url https://pypi.org/simple", "--require-hashes", "--only-binary :all:",
+     "-c constraints.txt", "# six>=1.0 in a comment", ""],
+)
+def test_an_option_or_comment_line_that_installs_nothing_is_not_reported(tmp_path, capsys, line):
+    locks = write_lock(tmp_path, line + "\nattrs==25.0.0 \\\n" + _HASH)
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": []})
+    assert code == 0, out
+    assert "0 UNREAD lock line(s)" in out
+
+
+@pytest.mark.parametrize(
+    "prefix", [b"# coding: utf-7\n", b"# \xff not UTF-8\n"], ids=["coding", "bytes"]
+)
+def test_a_lock_pip_would_decode_differently_is_not_certified(tmp_path, capsys, prefix):
+    locks = write_lock(tmp_path, "")
+    (tmp_path / "lock.txt").write_bytes(prefix + ("attrs==25.0.0 \\\n" + _HASH).encode())
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": []})
+    assert code == 2, out
+    assert has_unread(out, 1), out
+
+
+def test_unread_lines_are_in_the_json_report_and_outrank_findings(tmp_path, capsys):
+    locks = write_lock(tmp_path, "six==1.0 \\\n" + _HASH + "attrs>=25.0\n")
+    report = tmp_path / "report.json"
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": [adv(GHSA_A, vuln("six", "< 2.0"))]},
+                         extra=["--json", str(report)])
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert code == data["exit_code"] == 2
+    assert f"IN_RANGE     {GHSA_A}" in out  # the lines that were read are still judged
+    assert [(bad["lock"], bad["line"]) for bad in data["unread_lines"]] == [("lock.txt", 3)]
+
+
+def test_the_live_locks_have_no_unread_line(capsys):
+    code = watch.main(["--offline"])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "; 0 UNREAD lock line(s)" in out

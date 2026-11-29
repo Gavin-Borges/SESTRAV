@@ -17,6 +17,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **The upstream advisory watch now reports doubtful pins it counted as FIXED, and lock
+  lines it skipped.** Where this differs from the entry below that adds the watch, this one
+  is current. A pin outside a range that no version satisfies (`>= 2.0, < 1.0`,
+  `= 1.0, = 2.0`) is UNPARSABLE. A pin that would have read FIXED is now UNDETERMINED when
+  it is above a range's upper bound and the entry's patched-versions text does not resolve
+  it (`< 3.0` patched `3.2` no longer clears 3.1); when it is outside a range whose `= X`
+  clause stands beside others, unless it is above X and the patched versions resolve it;
+  when it is outside a range while a patched version at or below the lower bound is on its
+  release line and above it; or when it has a non-zero epoch. A patched version at or
+  below a range's lower bound no longer resolves a pin, so against patched `1.9` the pin
+  2.5 is now IN_RANGE for `>= 2.0` and UNDETERMINED for `= 2.0`. Beside an IN_RANGE row,
+  another entry's unread or unresolved row for the same
+  advisory and pin is now reported too, so accepting the advisory cannot hide it; the two
+  patched-version doubts about a pin outside an entry's range are not, since the IN_RANGE
+  entry answers them. Locks are now read the way pip joins their lines, so indented or
+  spaced pins and a second version of a package under another marker are checked, and a
+  line that can install something without giving one exact version is printed as UNREAD
+  and makes the run exit 2. On a live run over the 16 locks on 2026-11-29, four rows moved
+  from FIXED to UNDETERMINED (one aiohttp, two GitPython and one pillow advisory, whose
+  patched-versions texts are `4.14.2` against `<= 3.14.1`, `<= 3.1.57` twice and
+  `Pillow 12.1.1`), the other 414 rows were unchanged, no line was UNREAD and the exit code
+  stayed 1.
 - **A watch for the security advisories that projects publish in their own GitHub
   repositories, which the advisory feeds can miss: `tools/watch_upstream_advisories.py`,
   with tests, run by hand.** A repository advisory reaches GitHub's global advisory
