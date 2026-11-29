@@ -1279,9 +1279,11 @@ def test_a_pin_between_the_range_and_the_fix_fails_the_run_end_to_end(tmp_path, 
         ("= 2.0, = 2.0", None, "2.5", watch.UNDETERMINED, "single-version-pin-unproven"),
         ("= 2.0, < 3.0", None, "1.9", watch.UNDETERMINED, "single-version-pin-unproven"),
         ("= 2.0, >= 1.0", "1.9", "2.5", watch.UNDETERMINED, "single-version-pin-unproven"),
-        # A fix for the pin's own line, listed below the range and above the pin.
+        # A fix listed below the range and above the pin, on the pin's line or another.
         (">= 2.0", "1.9", "1.5", watch.UNDETERMINED, "below-range-patched-above-pin"),
         (">= 2.0, < 3.0", "1.9.4, 3.0", "1.9.2", watch.UNDETERMINED,
+         "below-range-patched-above-pin"),
+        (">= 2.0, < 2.5", "1.9.1, 2.5", "1.5", watch.UNDETERMINED,
          "below-range-patched-above-pin"),
     ],
 )
@@ -1297,7 +1299,7 @@ def test_a_fix_at_or_below_the_lower_bound_clears_nothing(rng, patched, pinned, 
         ("= 2.0", "1.9, 2.1", "2.5", "single-version-pin-above-patched"),
         ("= 2.0, < 3.0", "3.0", "3.1", "out-of-range"),
         (">= 2.0", "1.9", "1.9.5", "out-of-range"),  # at or above that line's listed fix
-        (">= 2.0, < 2.5", "1.9.1, 2.5", "1.5", "out-of-range"),  # another line's fix
+        (">= 2.0, < 2.5", "1.9.1, 2.5", "1.9.1", "out-of-range"),  # at the fix below the range
         (">= 2.14.0", "2.15.0", "2.13.0", "out-of-range"),  # the ordinary shape
     ],
 )
@@ -1640,7 +1642,7 @@ def test_a_version_in_an_unreadable_clause_still_doubts_a_pin_below_the_range(pa
     ("patched", "pinned"),
     [
         ("1.26.19 (backport)", "1.26.19"),  # at the written version
-        ("1.26.19 (backport)", "1.25.0"),  # another release line
+        ("1.26.19 (backport)", "1.99"),  # above the written version, on another line
         ("2.2.2 (main)", "1.26.18"),  # written above the lower bound
         ("1.26.x", "1.26.18"),  # reads 1.26, which is below the pin
         ("see CVE-2026-0001", "1.26.18"),
@@ -1713,6 +1715,40 @@ def test_a_written_fix_with_a_local_label_at_the_lower_bound_still_doubts(rng, p
     status, rule = watch.classify(rng, patched, pinned)
     assert (status, watch.rule_name(rule)) == (
         watch.UNDETERMINED, "below-range-patched-above-pin"), rule
+
+
+@pytest.mark.parametrize(
+    ("patched", "pinned"),
+    [
+        ("2.2.2, 1.26.19", "1.25.11"),
+        ("2.2.2, 1.26.19", "1.9.0"),
+        ("2.2.2, 1.26.19", "0.9"),
+        ("1", "0.9"),
+        ("1.26.19 (backport)", "1.25.0"),
+        ("2.2.2, urllib3-1.26.19", "1.25.11"),
+    ],
+)
+def test_a_pin_on_an_older_line_below_a_fix_under_the_range_stays_open(patched, pinned):
+    # The fix shows the range is incomplete below its lower bound, whatever line it is on.
+    status, rule = watch.classify(">= 2.0.0, < 2.2.2", patched, pinned)
+    assert (status, watch.rule_name(rule)) == (
+        watch.UNDETERMINED, "below-range-patched-above-pin"), rule
+
+
+@pytest.mark.parametrize("pinned", ["1.26.19", "1.99"])
+def test_a_pin_at_or_above_every_fix_under_the_range_stays_fixed(pinned):
+    assert watch.classify(">= 2.0.0, < 2.2.2", "2.2.2, 1.26.19", pinned) == (
+        watch.FIXED, "out-of-range")
+
+
+def test_a_pin_on_an_older_line_below_a_fix_under_the_range_fails_the_run(tmp_path, capsys):
+    locks = write_tree(tmp_path, {"lock.txt": ["urllib3==1.25.11"]}, {"urllib3": "o/r"})
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": [
+        adv(GHSA_A, vuln("urllib3", ">= 2.0.0, < 2.2.2", "2.2.2, 1.26.19"))]})
+    assert code == 1, out
+    assert f"UNDETERMINED {GHSA_A}" in out
+    assert "below-range-patched-above-pin" in out
+    assert "OK:" not in out
 
 
 def test_a_fix_fused_to_a_word_fails_the_run_end_to_end(tmp_path, capsys):

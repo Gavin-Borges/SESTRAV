@@ -133,9 +133,11 @@ is UNDETERMINED, not IN_RANGE.
                 single-version-pin-above-unresolved: the same range, the pin above X,
                 and the patched versions do not resolve it.
                 below-range-patched-above-pin: the pin is outside the range, yet a
-                patched version at or below the lower bound is on the pin's release line
-                and above the pin. Here, and only here, a patched clause that names no
-                fix is read too (`1.26.19 (backport)`, `2.2.2; 1.26.19`,
+                patched version at or below the lower bound is above the pin, on any
+                release line: such a fix shows the range is incomplete below its lower
+                bound (pin 1.25.11 against `>= 2.0.0, < 2.2.2` patched `2.2.2, 1.26.19`
+                is not known to be unaffected). Here, and only here, a patched clause
+                that names no fix is read too (`1.26.19 (backport)`, `2.2.2; 1.26.19`,
                 `urllib3-1.26.19`): every run of ASCII letters, digits and `. ! + _ -`
                 in it that is a PEP 440 version once those punctuation marks are
                 stripped from its ends, and every release number of two or more
@@ -853,10 +855,12 @@ def _classify(
             return FIXED, "single-version-pin-above-patched", note
         return UNDETERMINED, "single-version-pin-above-unresolved", note
     if not in_range(pin, clauses, spec):
-        if any(pin < fix and on_line(pin, release_line(fix)) for fix in set_aside):
+        # On any release line: a fix at or below the lower bound shows the range is incomplete
+        # below it, so no pin under that fix is known to be unaffected.
+        if any(pin < fix for fix in set_aside):
             return UNDETERMINED, BELOW_RANGE_RULE, note
         written = [fix for fix in mentioned if floor is not None and Version(fix.public) <= floor
-                   and pin < fix and on_line(pin, release_line(fix))]
+                   and pin < fix]
         if written:
             found = _MENTIONED_NOTE.format(", ".join(str(fix) for fix in written), floor)
             return UNDETERMINED, BELOW_RANGE_RULE, f"{note}; {found}" if note else found

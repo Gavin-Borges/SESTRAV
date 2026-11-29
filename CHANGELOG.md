@@ -26,7 +26,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `= X` clause stands beside others, unless it is above X and the patched versions resolve
   it; when it is outside a range while a patched version at or below the lower bound, even
   one written inside a clause the watch cannot otherwise read (`1.26.19 (backport)`,
-  `urllib3-1.26.19`), is on its release line and above it; or when it has a non-zero epoch.
+  `urllib3-1.26.19`), is above it; or when it has a non-zero epoch. Such a version counts
+  on any release line, since it shows the range is incomplete below its lower bound, so
+  against `>= 2.0.0, < 2.2.2` patched `2.2.2, 1.26.19` the pin 1.25.11 is UNDETERMINED too.
   A patched version at or
   below a range's lower bound no longer resolves a pin, so against patched `1.9` the pin
   2.5 is now IN_RANGE for `>= 2.0` and UNDETERMINED for `= 2.0`. Beside an IN_RANGE row,
