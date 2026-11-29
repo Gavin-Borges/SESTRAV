@@ -38,7 +38,7 @@ try:
     from Bio.PDB import PDBParser
     from Bio.PDB.Polypeptide import is_aa
 except ImportError:
-    sys.exit("BioPython is required: pip install biopython>=1.87")
+    sys.exit('BioPython is required: pip install "biopython>=1.88"')
 
 
 PEPTIDE_MIN_LEN = 8

@@ -3,11 +3,12 @@
 Companion to tests/test_declared_floors_exclude_incompatible_releases.py, which
 covers [project].dependencies against releases this package cannot run on. This
 file covers the floors raised on 2026-10-12, in the core list, in the extras and in
-[build-system].requires, and the fastapi and pydantic floors raised again on
-2026-11-21. A floor is what a plain `pip install .` or a downstream consumer resolves
-against; the locks pin newer versions and say nothing about it.
+[build-system].requires, the fastapi and pydantic floors raised again on
+2026-11-21, and the biopython floor raised again on 2026-11-26. A floor is what a
+plain `pip install .` or a downstream consumer resolves against; the locks pin newer
+versions and say nothing about it.
 
-Each excluded release below is named with its reason, which is one of five:
+Each excluded release below is named with its reason, which is one of six:
 
 - A fixed advisory. The release sits inside the structured affected range of an
   OSV record (https://api.osv.dev/v1/query) that gives a fixed release, read from
@@ -34,6 +35,13 @@ Each excluded release below is named with its reason, which is one of five:
   2026-11-21. For fastapi GHSA-f56c-v883-vx8r, 0.163.1 is the highest non-yanked
   release in that range, and for pydantic GHSA-3r8g-cqwr-jr29 and
   GHSA-qpmf-fgh3-ff25 it is 2.14.1.
+- A fixed repository advisory that the global database did not carry, with the
+  feeds unchecked. biopython's own GHSA-cxcq-r753-xf25 (read the same way as the
+  case above) affects every release before 1.88 and gives 1.88 as the patched
+  release, and GitHub's global advisory database returned 404 for it on
+  2026-11-26; pip-audit's feeds were not queried. The release named is 1.87, the
+  floor 1.88 replaced, not one read off PyPI as the highest non-yanked release in
+  that range.
 
 The fastapi floor admits every starlette from 0.46.0 on: fastapi 0.163.2 declares
 starlette>=0.46.0, and 0.164.0 and 0.165.0 declare starlette>=1.6.0. Starlette 0.48.0
@@ -120,6 +128,14 @@ EXCLUDED_RELEASES = [
         "is affected by CVE-2025-68463 (PYSEC-2026-1221 fixed 1.87; "
         "GHSA-x3vf-39hj-gxr4 last_affected 1.86)",
         id="biopython-1.86-cve-2025-68463",
+    ),
+    pytest.param(
+        CORE,
+        "biopython",
+        "1.87",
+        "is affected by GHSA-cxcq-r753-xf25, a biopython repository advisory that "
+        "GitHub's global advisory database returned 404 for on 2026-11-26, fixed in 1.88",
+        id="biopython-1.87-ghsa-cxcq-r753-xf25",
     ),
     pytest.param(
         CORE,

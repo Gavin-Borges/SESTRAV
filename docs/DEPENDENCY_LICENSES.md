@@ -34,7 +34,7 @@
 | et_xmlfile                            | 2.0.0       | MIT License                                                                                         |
 | fastapi                               | 0.163.2     | MIT                                                                                                 |
 | fastjsonschema                        | 2.22.1      | BSD License                                                                                         |
-| filelock                              | 4.2.4       | MIT                                                                                                 |
+| filelock                              | 4.3.0       | MIT                                                                                                 |
 | fonttools                             | 4.63.0      | MIT                                                                                                 |
 | frozenlist                            | 1.8.0       | Apache-2.0                                                                                          |
 | fsspec                                | 2026.7.0    | BSD-3-Clause                                                                                        |
@@ -283,7 +283,7 @@
 | packaging                             | 25.0        | Apache Software License; BSD License                                                                |
 | pandas                                | 3.0.3       | BSD License                                                                                         |
 | pillow                                | 13.0.0      | MIT-CMU                                                                                             |
-| platformdirs                          | 4.11.3      | MIT                                                                                                 |
+| platformdirs                          | 4.14.8      | MIT                                                                                                 |
 | pluggy                                | 1.6.0       | MIT License                                                                                         |
 | propcache                             | 0.5.2       | Apache Software License                                                                             |
 | psutil                                | 7.2.2       | BSD-3-Clause                                                                                        |

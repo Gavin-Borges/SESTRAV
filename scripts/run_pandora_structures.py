@@ -96,7 +96,7 @@ def _cb_cb_distance_matrix(structure_path: pathlib.Path) -> torch.Tensor | None:
         from Bio.PDB import PDBParser
         from Bio.PDB.Polypeptide import is_aa
     except ImportError:
-        sys.exit("BioPython is required: pip install biopython>=1.87")
+        sys.exit('BioPython is required: pip install "biopython>=1.88"')
 
     parser = PDBParser(QUIET=True)
     try:
