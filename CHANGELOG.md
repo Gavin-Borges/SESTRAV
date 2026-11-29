@@ -17,6 +17,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **A bare `streamlit run app/demo.py` binds loopback from any working directory, and
+  `docs/threat_model.md` no longer says that it always did.** With `server.address` unset,
+  streamlit 1.66.1, the demo lock's pin, binds the dual-stack wildcard `::`, or `0.0.0.0`
+  where IPv6 is unavailable. Measured on Windows from an export of the previous tree:
+  `streamlit run app/demo.py --server.headless true` listened on `[::]` and `0.0.0.0`, and
+  accepted connections made from the same host to its non-loopback IPv4 and IPv6
+  addresses. No streamlit config was tracked, yet the threat model's opening section and its
+  T7 row said that the service and the demo bind to `127.0.0.1` only. A tracked
+  `app/.streamlit/config.toml` now sets `server.address = "127.0.0.1"`,
+  `client.showErrorDetails = "none"` (for an uncaught exception the browser gets a generic
+  message, where the default `"full"` also showed the exception's type, message and
+  traceback), `browser.gatherUsageStats = false` and `server.showEmailPrompt = false`
+  (streamlit's source shows that a run with `server.headless` false, its default except on
+  a Linux or BSD host with no display, asks in the terminal for an email address when
+  `~/.streamlit/credentials.toml` does not exist, and sends an address typed there to
+  streamlit's metrics endpoint). Streamlit reads the `.streamlit/` folder beside the main
+  script after `~/.streamlit/` and the working directory's `.streamlit/`, so the file
+  applies wherever the command runs: launched from the root of an export of this tree, from
+  its `app/` and from an unrelated directory, the server listened on `127.0.0.1` only and
+  accepted no connection on any non-loopback address, and a config setting `0.0.0.0` in
+  `~/.streamlit/` or in the working directory's `.streamlit/` did not change that. A
+  `--server.address` flag or `STREAMLIT_SERVER_ADDRESS` still overrides the file: either
+  one set to `0.0.0.0` bound `0.0.0.0`. `Dockerfile.demo` copies `app/`, so the demo image
+  now carries the file, but its `--server.address=0.0.0.0`, `--server.headless=true` and
+  `--browser.gatherUsageStats=false` flags outrank it: the container still binds `0.0.0.0`,
+  and of the four values only `client.showErrorDetails` changes its behaviour (read from
+  the files; no image was built). `docker-compose.yml` already publishes the demo on the
+  host's `127.0.0.1` only. `tests/test_streamlit_config_binds_loopback.py` fails if any of
+  the four values moves, if the file is missing, or if `app/demo.py` moves away from it.
+- **`SECURITY.md`'s websockets risk acceptance (GHSA-6m5v-9gmr-5665) records that the
+  demo's local bind has changed.** Its Mitigation bullet said that on `main` a local
+  `streamlit run app/demo.py` binds every interface unless the user's own Streamlit
+  configuration sets `server.address`, and that the tracked tree carries no Streamlit
+  configuration file. A note dated 2026-11-29 replaces that sentence, records what it
+  said, and states what holds now: in a checkout that has `app/.streamlit/config.toml`,
+  the command binds `127.0.0.1` unless a `--server.address` flag,
+  `STREAMLIT_SERVER_ADDRESS` or `STREAMLIT_RUN_SERVER_ADDRESS` names another address. The
+  demo image still listens on `0.0.0.0`, and the acceptance, its expiry and its re-review
+  triggers are unchanged.
 - **The `pyproject.toml` biopython floor rises from 1.87 to 1.88, outside the range of
   biopython's own repository advisory GHSA-cxcq-r753-xf25 (high).** Per the advisory, a
   crafted NEXUS file parsed by a release before 1.88 can execute arbitrary Python through
