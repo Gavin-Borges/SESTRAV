@@ -21,6 +21,7 @@ Security
   /health reports the failure, until the server restarts, so restart it after installing
   MHCflurry or its model data by the verified route in README.md ("MHCflurry model data").
 - No shell=True, no eval()/exec(), no arbitrary code paths.
+- A request whose Host header is not on _ALLOWED_HOSTS gets 400 (DNS rebinding).
 
 Performance
 -----------
@@ -40,6 +41,7 @@ from typing import Any
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Response, status
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger("sestrav-api")
@@ -479,6 +481,29 @@ app = FastAPI(
     ),
     lifespan=lifespan,
 )
+
+# Host header allow-list (DNS rebinding). Binding to 127.0.0.1 keeps other
+# machines out, not a web page the local user visits: a page on
+# attacker.example that re-resolves its own name to 127.0.0.1 would have its
+# requests to this port treated as same-origin by the browser, and could read
+# every route. That a browser completes such an attack was not measured; what
+# was measured is that, without this check, the server answered 200 to such a
+# Host. A rebound request still carries `Host: attacker.example`, so anything
+# but the names a local client uses gets 400 here.
+#
+# Starlette's TrustedHostMiddleware (which fastapi.middleware.trustedhost
+# re-exports) compares the Host up to its first ":" exactly, so any port
+# passes, the match is case-sensitive and a missing Host gets 400. An IPv6
+# literal cannot be listed: "[::1]:8000" is cut to "[". The service listens on
+# IPv4 only (see __main__ below and docker-compose.yml's 127.0.0.1 port).
+#
+# Every Host this repository sends to a running API is listed: the Compose
+# healthcheck probes http://localhost:8000/ready and README.md documents
+# http://localhost:8000. Nothing calls the API by its Compose service name (the
+# demo makes no HTTP call), so a caller on sestrav_net using api:8000 gets 400:
+# add its name here in the change that adds the call.
+_ALLOWED_HOSTS = ("localhost", "127.0.0.1")
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(_ALLOWED_HOSTS))
 
 
 @app.get("/health", tags=["Operations"])

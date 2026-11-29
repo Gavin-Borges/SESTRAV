@@ -17,6 +17,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **`api/main.py` now answers 400 to any request whose `Host` header is not `localhost`
+  or `127.0.0.1`, as a defence against DNS rebinding.** Binding the API to 127.0.0.1
+  keeps other machines out, not a web page the local user visits: a page that
+  re-resolves its own hostname to 127.0.0.1 would have its requests to the API treated
+  as same-origin by the browser, and could read every route. What was measured is the
+  server's half: started on 127.0.0.1 with the locked fastapi 0.163.2, starlette 1.3.1
+  and uvicorn 0.54.0, the API answered 200 to `Host: attacker.example:<port>` on
+  `/health`, `/model-card` and `/openapi.json`. That a browser completes such an attack
+  was not measured. A rebound request still carries the page's own hostname, so the app
+  now runs Starlette's `TrustedHostMiddleware`, through fastapi's re-export, allowing
+  those two names with any port; the same server then answered 400 to that Host on those
+  three routes and on `POST /score`. Every Host the repository sends to a running API is
+  on the list: the Compose healthcheck probes `http://localhost:8000/ready` and README.md
+  documents `http://localhost:8000`. Nothing calls the API by its Compose service name
+  (the demo makes no HTTP call), so no override was added, and a caller on `sestrav_net`
+  that used `api:8000` would get 400; README.md now says so, and that `0.0.0.0:8000` and
+  `[::1]:8000` get 400 too. The middleware matches the Host up to its first colon exactly
+  and case-sensitively, so it cannot allow an IPv6 literal such as `[::1]`; the service
+  listens on IPv4 only. `tests/test_api_trusted_host.py` drives the ASGI app with
+  foreign, empty, missing and loopback Hosts, checks that the middleware is installed
+  once with exactly those two names, and checks the Compose healthcheck's own Host.
+  `docs/threat_model.md` gains row T9, and its section 1, its section 3 boundary row and
+  the demo's T8 row now point to it. The Streamlit demo is not covered by this change.
 - **The demo's WebSocket now refuses any `Host` other than `localhost` and `127.0.0.1`, so
   a web page re-pointed at loopback by DNS rebinding no longer gets a demo session.**
   Binding `127.0.0.1` keeps other hosts out but not a page the local user visits: once the
