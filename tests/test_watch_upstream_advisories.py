@@ -14,10 +14,13 @@ from __future__ import annotations
 import itertools
 import json
 import pathlib
+import runpy
 import subprocess
+import sys
 import tomllib
 
 import pytest
+from packaging.specifiers import InvalidSpecifier
 from packaging.version import Version
 
 from tools import audit_all_locks
@@ -1654,3 +1657,225 @@ def test_a_version_in_an_unreadable_clause_never_resolves_a_pin():
     status, rule = watch.classify(">= 1.0", "1.5 (backport)", "2.0")
     assert (status, watch.rule_name(rule)) == (watch.IN_RANGE, "in-range")
     assert watch.versions_in_unusable_clauses("1.5, 2.0 (main), >= 3.0") == [Version("2.0")]
+
+
+# --------------------------------------------------------------------------- error paths
+# Each error below must fail closed: exit 2, UNCHECKED, UNPARSABLE, or a feed verdict that
+# is never IN_FEED. None of them may end in a clean verdict.
+
+
+def _argv(tmp_path, *extra):
+    return [
+        "--map",
+        str(tmp_path / "upstream_repos.toml"),
+        "--accept",
+        str(tmp_path / "accepted.toml"),
+        *extra,
+    ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [None, b"[repos\nsix = 'o/r'\n", b"[repos]\nsix = 'o/r'\n[unmapped]\n# " + bytes([0xFF])],
+    ids=["missing", "invalid-toml", "not-utf-8"],
+)
+def test_a_map_that_cannot_be_read_exits_two_before_any_listing(tmp_path, capsys, body):
+    locks = write_tree(tmp_path, {"lock.txt": ["six==1.0"]}, {"six": "o/r"})
+    map_path = tmp_path / "other_map.toml"
+    if body is not None:
+        map_path.write_bytes(body)
+    listed = []
+
+    def fetcher(slug):
+        listed.append(slug)
+        return watch.Listing([])
+
+    argv = ["--map", str(map_path), "--accept", str(tmp_path / "accepted.toml")]
+    code = watch.main(argv, fetcher=fetcher, locks=locks, root=tmp_path)
+    out = capsys.readouterr().out
+    assert code == 2
+    assert listed == []
+    assert out.startswith(f"::error::cannot read {map_path}: ")
+    assert "TOTAL:" not in out
+
+
+@pytest.mark.parametrize("rng", ["< 2.0+cpu", ">= 3.0+cpu", "> 1.0, <= 2.0+cpu"])
+@pytest.mark.parametrize("pinned", ["1.5", "2.5"])
+def test_a_range_packaging_refuses_as_a_specifier_set_is_unparsable(rng, pinned):
+    # Every clause is '<op> <version>' with a PEP 440 version, but a local label is valid
+    # only beside == and !=, so packaging refuses the set. Reading the bound without its
+    # label instead would clear 2.5 as FIXED against every range here.
+    with pytest.raises(watch.RangeError) as raised:
+        watch.parse_range(rng)
+    assert isinstance(raised.value.__cause__, InvalidSpecifier)
+    status, rule = watch.classify(rng, None, pinned)
+    assert status == watch.UNPARSABLE
+    assert rule.startswith("range: ")
+
+
+def test_a_range_packaging_refuses_fails_the_run_end_to_end(tmp_path, capsys):
+    locks = write_tree(tmp_path, {"lock.txt": ["six==2.5"]}, {"six": "o/r"})
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": [adv(GHSA_A, vuln("six", "< 2.0+cpu"))]})
+    assert code == 1
+    assert any(line.startswith(f"UNPARSABLE   {GHSA_A}") for line in out.splitlines()), out
+    assert "OK:" not in out
+
+
+def test_a_gh_call_that_times_out_is_unchecked_and_exits_two(tmp_path, capsys, monkeypatch):
+    locks = write_tree(tmp_path, {"lock.txt": ["six==1.0"]}, {"six": "o/r"})
+    allowed = []
+
+    def too_slow(command, **kwargs):
+        allowed.append(kwargs["timeout"])
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(watch.subprocess, "run", too_slow)
+    # No fetcher: main() builds the live one, which calls the fake subprocess.run above.
+    code = watch.main(_argv(tmp_path, "--timeout", "7"), locks=locks, root=tmp_path)
+    out = capsys.readouterr().out
+    assert code == 2
+    assert allowed == [7]
+    assert "UNCHECKED    o/r: gh exited -1: timed out after 7s (packages: six)" in out
+    assert out.splitlines()[-1].startswith("NOT CERTIFIED: ")
+
+
+@pytest.mark.parametrize(
+    ("outcome", "status", "feed"),
+    [
+        ((0, '{"ghsa_id": "GHSA-2222-3333-4444"}', ""), 200, "IN_FEED"),
+        ((1, "", "gh: Not Found (HTTP 404)\n"), 404, "HIDDEN"),
+        ((1, "", "gh: Bad Gateway (HTTP 502)\n"), 502, "UNKNOWN"),
+        ((1, "", "error connecting to api.github.com\n"), None, "UNKNOWN"),
+        ("timeout", None, "UNKNOWN"),
+        ("no gh", None, "UNKNOWN"),
+    ],
+)
+def test_the_live_feed_lookup_never_reads_a_failed_call_as_in_feed(
+    monkeypatch, outcome, status, feed
+):
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs["timeout"]))
+        if outcome == "timeout":
+            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+        if outcome == "no gh":
+            raise FileNotFoundError("gh")
+        return subprocess.CompletedProcess(command, *outcome)
+
+    monkeypatch.setattr(watch.subprocess, "run", fake_run)
+    lookup = watch.gh_feed_lookup(timeout=9)
+    assert lookup(GHSA_A) == status
+    row = only(
+        watch.evaluate(
+            pins(six="1.0"), repo_map({"six": "o/r"}), {"o/r": [adv(GHSA_A, vuln("six", "< 2.0"))]}
+        )
+    )
+    assert watch.annotate_feed([row], lookup)[0].feed == feed
+    assert calls == [(["gh", "api", "--method", "GET", f"advisories/{GHSA_A}"], 9)] * 2
+
+
+@pytest.mark.parametrize("how", ["discovered", "given"])
+def test_no_lock_found_exits_two_before_any_listing(tmp_path, capsys, monkeypatch, how):
+    write_tree(tmp_path, {"lock.txt": ["six==1.0"]}, {"six": "o/r"})
+    monkeypatch.setattr(watch.all_locks, "discover_locks", lambda: [])
+    listed = []
+
+    def fetcher(slug):
+        listed.append(slug)
+        return watch.Listing([])
+
+    locks = None if how == "discovered" else []
+    code = watch.main(_argv(tmp_path), fetcher=fetcher, locks=locks, root=tmp_path)
+    out = capsys.readouterr().out
+    assert code == 2
+    assert listed == []
+    assert out == "::error::no hash-pinned lock found - tooling failure, not a clean scan\n"
+
+
+def test_save_raw_writes_each_listing_and_each_failure(tmp_path, capsys):
+    locks = write_tree(
+        tmp_path,
+        {"lock.txt": ["six==2.0", "attrs==25.0.0"]},
+        {"six": "o/r", "attrs": "python-attrs/attrs"},
+    )
+    raw = tmp_path / "raw" / "nested"
+    listing = [adv(GHSA_A, vuln("six", "< 2.0"))]
+    failed = watch.Listing(None, "HTTP 403: Forbidden")
+    code, _ = run_main(
+        tmp_path,
+        capsys,
+        locks,
+        {"o/r": listing, "python-attrs/attrs": failed},
+        extra=["--save-raw", str(raw)],
+    )
+    assert code == 2
+    assert sorted(path.name for path in raw.iterdir()) == ["o__r.json", "python-attrs__attrs.json"]
+    assert json.loads((raw / "o__r.json").read_text(encoding="utf-8")) == listing
+    assert json.loads((raw / "python-attrs__attrs.json").read_text(encoding="utf-8")) == {
+        "unchecked": "HTTP 403: Forbidden"
+    }
+
+
+def test_a_raw_listing_that_cannot_be_written_exits_two_without_a_verdict(tmp_path, capsys):
+    # A clean listing: only the failed write stands between this run and exit 0.
+    locks = write_tree(tmp_path, {"lock.txt": ["six==2.0"]}, {"six": "o/r"})
+    raw = tmp_path / "raw"
+    (raw / "o__r.json").mkdir(parents=True)  # the listing's file name is taken
+    code, out = run_main(
+        tmp_path,
+        capsys,
+        locks,
+        {"o/r": [adv(GHSA_A, vuln("six", "< 2.0"))]},
+        extra=["--save-raw", str(raw)],
+    )
+    assert code == 2
+    assert out.startswith(f"::error::--save-raw {watch.show(raw)}: ")
+    assert "TOTAL:" not in out and "OK:" not in out
+
+
+def test_a_json_report_that_cannot_be_written_exits_two_without_a_verdict(tmp_path, capsys):
+    # The path passes the check made before any listing, then is taken while listing.
+    locks = write_tree(tmp_path, {"lock.txt": ["six==2.0"]}, {"six": "o/r"})
+    report = tmp_path / "report.json"
+
+    def fetcher(slug):
+        report.mkdir()
+        return watch.Listing([adv(GHSA_A, vuln("six", "< 2.0"))])
+
+    code = watch.main(
+        _argv(tmp_path, "--json", str(report)), fetcher=fetcher, locks=locks, root=tmp_path
+    )
+    out = capsys.readouterr().out
+    assert code == 2
+    assert out.startswith(f"::error::--json {watch.show(report)}: ")
+    assert "TOTAL:" not in out and "OK:" not in out
+
+
+def test_a_post_release_keeps_its_epoch_in_its_base_release():
+    assert watch.post_release_base(Version("1!2.0.post1")) == Version("1!2.0")
+    # Not a fail-closed path: with the epoch dropped, 1!2.0.post1 would read IN_RANGE here,
+    # and with it kept it reads UNDETERMINED. Neither is clean.
+    assert watch.classify("<= 2.0", None, "1!2.0.post1") == (
+        watch.UNDETERMINED,
+        "pin-epoch-unproven",
+    )
+
+
+def test_the_script_runs_offline_with_the_imports_beside_it(monkeypatch, capsys):
+    # Reads the LIVE locks and map, as `python tools/watch_upstream_advisories.py --offline`
+    # does: no package, so the sibling modules are imported from tools/ itself.
+    script = REPO_ROOT / "tools" / "watch_upstream_advisories.py"
+    siblings = ("audit_all_locks", "check_hash_pins", "check_lockfile_advisories")
+    added = [name for name in siblings if name not in sys.modules]
+    monkeypatch.syspath_prepend(str(script.parent))
+    monkeypatch.setattr(sys, "argv", [str(script), "--offline"])
+    try:
+        with pytest.raises(SystemExit) as raised:
+            runpy.run_path(str(script), run_name="__main__")
+        assert all(name in sys.modules for name in siblings)
+    finally:
+        for name in added:
+            sys.modules.pop(name, None)
+    assert raised.value.code == 0
+    assert "TOTAL: OFFLINE - 0 repositories queried" in capsys.readouterr().out
