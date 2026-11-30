@@ -32,6 +32,7 @@ import os
 import shutil
 import struct
 import subprocess
+import sys
 import zlib
 from pathlib import Path
 
@@ -64,6 +65,22 @@ _LABELS = {
 # ESC for captured terminal colour codes. Any other C0 or C1 control, U+0000
 # included, means the decoded bytes are not text.
 _TEXT_CONTROLS = frozenset("\t\n\x0b\x0c\r\x1b")
+# The same rule at the byte level, for the stripe reading below. Derived from
+# _TEXT_CONTROLS rather than written out a second time, so the two readings of
+# "is this text" cannot drift apart.
+_TEXT_BYTES = frozenset(range(0x20, 0x7F)) | {ord(c) for c in _TEXT_CONTROLS}
+
+_CODE_UNIT_SIZES = {"utf-32-le": 4, "utf-32-be": 4, "utf-16-le": 2, "utf-16-be": 2}
+# Where an ASCII character sits inside one code unit of each encoding. Every
+# other byte of that unit is NUL, which is the stripe `_has_ascii_nul_stripe`
+# looks for.
+_ASCII_BYTE_OFFSETS = {"utf-32-le": 0, "utf-32-be": 3, "utf-16-le": 0, "utf-16-be": 1}
+# A stripe reading needs this many code units before it means anything, and this
+# share of each stripe to hold. The share is below 1.0 because the shapes the
+# stripe exists for are the ones carrying a byte the strict decode rejected; the
+# unit floor keeps a few bytes of binary from reading as wide text by accident.
+_STRIPE_MIN_UNITS = 16
+_STRIPE_SHARE = 0.95
 
 
 def _reads_as_text(text: str) -> bool:
@@ -72,37 +89,80 @@ def _reads_as_text(text: str) -> bool:
     )
 
 
+def _has_ascii_nul_stripe(data: bytes, codec: str) -> bool:
+    """True if `data` carries `codec`'s NUL stripe around printable ASCII.
+
+    A strict decode cannot see every wide file. UTF-16 text holding U+0000
+    decodes cleanly and `_reads_as_text` then rejects it, which is the right
+    answer for a PNG and the wrong one for text a byte-level grep still reads
+    past. The byte pattern answers where the decode cannot: an ASCII character
+    in a wide encoding sits at one fixed offset of every code unit and leaves
+    NUL at each other offset, a shape no compressed or otherwise high-entropy
+    binary holds across a whole blob. Measured 2026-11-30 over all 894 tracked
+    blobs, the 14 PNGs included: no blob matches.
+    """
+    unit = _CODE_UNIT_SIZES[codec]
+    body = data[: len(data) - len(data) % unit]
+    if len(body) < unit * _STRIPE_MIN_UNITS:
+        return False
+    ascii_offset = _ASCII_BYTE_OFFSETS[codec]
+    ascii_stripe = body[ascii_offset::unit]
+    nul_stripe = b"".join(body[offset::unit] for offset in range(unit) if offset != ascii_offset)
+    nul_share = nul_stripe.count(0) / len(nul_stripe)
+    text_share = sum(byte in _TEXT_BYTES for byte in ascii_stripe) / len(ascii_stripe)
+    return nul_share >= _STRIPE_SHARE and text_share >= _STRIPE_SHARE
+
+
+def _is_wide_text(body: bytes, codec: str) -> bool:
+    """True if `body` reads as text in `codec`, by either reading.
+
+    The decode runs on `body` truncated to whole code units, because a wide file
+    carrying a stray trailing byte is still wide text while a strict decode of
+    the whole blob raises UnicodeDecodeError on it: PowerShell 5.1's `>` writes
+    the UTF-16LE body and a later Git Bash `echo >>` appends one more line, and
+    this repository is worked from both shells. Truncating is a no-op on a blob
+    that is already a whole number of code units. The stripe reading then covers
+    the wide text no strict decode can reach.
+    """
+    unit = _CODE_UNIT_SIZES[codec]
+    whole_units = body[: len(body) - len(body) % unit]
+    if whole_units:
+        try:
+            text = whole_units.decode(codec)
+        except UnicodeDecodeError:
+            pass
+        else:
+            if _reads_as_text(text):
+                return True
+    return _has_ascii_nul_stripe(body, codec)
+
+
 def wide_encoding(data: bytes) -> str | None:
     """Name the UTF-16 or UTF-32 form `data` is text in, or return None.
 
     With a byte-order mark, the mark names the encoding. Without one, the
     NUL-byte pattern does: UTF-8 never encodes a NUL byte except for U+0000 and
     never holds the bytes FE or FF, so a blob with neither a mark nor a NUL is
-    not wide text. A blob holding a NUL is wide text only if it decodes strictly
-    in one of the four encodings into text that `_reads_as_text` accepts. UTF-32
-    is tried first, then UTF-16 in the byte order the NULs point to: ASCII in
-    UTF-16LE leaves its NULs at odd offsets, and in UTF-16BE at even ones. A
-    binary such as a PNG fails every reading, on a decode error or on the U+0000
-    or other control characters its decoding holds.
+    not wide text. A blob holding a NUL is wide text if `_is_wide_text` accepts
+    it in one of the four encodings, by a strict decode into text or by the NUL
+    stripe. UTF-32 is tried first, then UTF-16 in the byte order the NULs point
+    to: ASCII in UTF-16LE leaves its NULs at odd offsets, and in UTF-16BE at
+    even ones. A binary such as a PNG fails every reading - on a decode error,
+    on the U+0000 or other control characters its decoding holds, or on a stripe
+    its bytes do not form.
     """
     for mark, codec in _BYTE_ORDER_MARKS:
         if data.startswith(mark):
-            try:
-                text = data[len(mark) :].decode(codec)
-            except UnicodeDecodeError:
-                return None
-            return f"{_LABELS[codec]}, byte-order mark" if _reads_as_text(text) else None
+            if _is_wide_text(data[len(mark) :], codec):
+                return f"{_LABELS[codec]}, byte-order mark"
+            return None
     if b"\x00" not in data:
         return None
     even_nuls = data[0::2].count(0)
     odd_nuls = data[1::2].count(0)
     utf16 = ("utf-16-be", "utf-16-le") if even_nuls > odd_nuls else ("utf-16-le", "utf-16-be")
     for codec in ("utf-32-le", "utf-32-be", *utf16):
-        try:
-            text = data.decode(codec)
-        except UnicodeDecodeError:
-            continue
-        if _reads_as_text(text):
+        if _is_wide_text(data, codec):
             return f"{_LABELS[codec]}, no byte-order mark"
     return None
 
@@ -212,11 +272,46 @@ def _png() -> bytes:
     )
 
 
-def _utf8_with_non_ascii() -> bytes:
+def _non_ascii_text() -> str:
     # Built with chr() so no non-ASCII string literal enters this module, which
     # tests/test_encoding_ascii_output.py checks by literal value.
-    text = "caf" + chr(0xE9) + " " + chr(0x0394) + "G " + chr(0x2192) + " bound\n"
-    return text.encode("utf-8")
+    return "caf" + chr(0xE9) + " " + chr(0x0394) + "G " + chr(0x2192) + " bound\n"
+
+
+def _utf8_with_non_ascii() -> bytes:
+    return _non_ascii_text().encode("utf-8")
+
+
+# Real binary that DOES decode strictly, so `_reads_as_text` sits on a tested
+# path. Every reading is accounted for: UTF-32LE reads 0x0000D800, a surrogate
+# code point, and UTF-32BE reads 0x00D80000, past U+10FFFF, so both raise;
+# UTF-16LE reads an unpaired D800 and raises; UTF-16BE alone decodes, to U+00D8
+# then U+0000, and `_reads_as_text` is the only thing that rejects it. The PNG
+# below cannot do this job: it is 67 bytes, an odd count, so before this file
+# truncated to whole code units every reading of it failed on the byte count and
+# `_reads_as_text` was never called at all - measured, 0 calls. Note the shorter
+# b"\x00\x01\x00\x02" does NOT work as a control: it decodes in UTF-32BE to
+# U+10002, a perfectly ordinary character, so the guard rightly flags it.
+_DECODES_BUT_IS_NOT_TEXT = b"\x00\xd8\x00\x00"
+
+# Binary that DOES carry a clean NUL stripe - every even byte is NUL - but whose
+# other stripe is not text, so `_TEXT_BYTES` is the only thing that rejects it.
+# It pins the half of `_has_ascii_nul_stripe` that keeps binary out: a mutant
+# admitting every byte into _TEXT_BYTES passed the whole file until this control
+# was added. The unit mix is what defeats all four decodes: UTF-16LE reads an
+# unpaired D800 and raises, UTF-16BE reads U+00D8 then U+0085, a C1 control, and
+# both UTF-32 readings land past U+10FFFF. 16 code units, the stripe floor, so
+# the stripe runs rather than being skipped for length.
+_NUL_STRIPED_BINARY = b"\x00\xd8\x00\x85" * 8
+
+# One stray trailing byte, which is how a wide file reaches a commit with a byte
+# count that no strict decode of the whole blob survives: PowerShell 5.1's `>`
+# writes the UTF-16LE body, then a Git Bash `echo >>` appends a line.
+_ODD_TAIL = b"\x0a"
+# Captured terminal colour codes. ESC is a text control, so this reading depends
+# on ESC being in _TEXT_CONTROLS, and the ESC bytes are too dense for the stripe
+# reading to carry it instead.
+_ESCAPE_LOG = "\x1b[31mFAIL\x1b[0m\n\x1b[32mPASS\x1b[0m\n"
 
 
 WIDE_PLANTS = [
@@ -229,17 +324,79 @@ EXTRA_WIDE_CASES = [
     ("utf16be_no_bom", _SVG.encode("utf-16-be"), "UTF-16BE, no byte-order mark"),
     ("utf32be_bom", b"\x00\x00\xfe\xff" + _SVG.encode("utf-32-be"), "UTF-32BE, byte-order mark"),
 ]
+# Wide text whose BYTE COUNT, not whose content, defeats a strict decode of the
+# whole blob. Every one of these read as clean until `_is_wide_text` began
+# truncating to whole code units.
+BYTE_COUNT_WIDE_CASES = [
+    (
+        "utf16le_bom_odd_tail",
+        b"\xff\xfe" + _SVG.encode("utf-16-le") + _ODD_TAIL,
+        "UTF-16LE, byte-order mark",
+    ),
+    (
+        "utf16le_no_bom_odd_tail",
+        _SVG.encode("utf-16-le") + _ODD_TAIL,
+        "UTF-16LE, no byte-order mark",
+    ),
+    (
+        "utf16be_bom_odd_tail",
+        b"\xfe\xff" + _SVG.encode("utf-16-be") + _ODD_TAIL,
+        "UTF-16BE, byte-order mark",
+    ),
+    (
+        "utf32le_no_bom_odd_tail",
+        _SVG.encode("utf-32-le") + _ODD_TAIL,
+        "UTF-32LE, no byte-order mark",
+    ),
+    # Non-ASCII wide text with a stray byte. Both of the stripe reading's shares
+    # fail on the high bytes these carry, so the truncated strict decode is the
+    # ONLY reading that can see them, and they are what makes the truncation
+    # load-bearing: every ASCII-only case above is caught by the stripe as well,
+    # so without these two a mutant that drops the truncation survives. Measured
+    # - it did survive until these were added.
+    (
+        "utf16le_non_ascii_odd_tail",
+        _non_ascii_text().encode("utf-16-le") + _ODD_TAIL,
+        "UTF-16LE, no byte-order mark",
+    ),
+    (
+        "utf32le_non_ascii_odd_tail",
+        _non_ascii_text().encode("utf-32-le") + _ODD_TAIL,
+        "UTF-32LE, no byte-order mark",
+    ),
+    # An odd-length UTF-8 prefix shifts the wide body by one byte, so its NULs
+    # land on the other parity and the reading names the opposite byte order.
+    # The expected label is therefore UTF-16BE for a UTF-16LE body: the file is
+    # still a byte-level blind spot, which is what this guard is for, and the
+    # remediation command in the failure message is the part the exact label
+    # matters to. Recorded here rather than smoothed over.
+    ("utf8_prefix_then_utf16le", b"abc" + _SVG.encode("utf-16-le"), "UTF-16BE, no byte-order mark"),
+]
+# Wide text the control-character rule has an opinion about: U+0000 decodes
+# cleanly and `_reads_as_text` rejects it, so only the stripe reading sees that
+# one, while the ESC case is seen only BY `_reads_as_text` accepting ESC.
+TEXT_RULE_WIDE_CASES = [
+    (
+        "utf16le_holding_nul",
+        ("a" + chr(0x00) + "b" + _SVG).encode("utf-16-le"),
+        "UTF-16LE, no byte-order mark",
+    ),
+    ("utf16le_with_escapes", _ESCAPE_LOG.encode("utf-16-le"), "UTF-16LE, no byte-order mark"),
+]
+ALL_WIDE_CASES = WIDE_PLANTS + EXTRA_WIDE_CASES + BYTE_COUNT_WIDE_CASES + TEXT_RULE_WIDE_CASES
 CONTROLS = [
     ("ascii.svg", _SVG.encode("ascii")),
     ("utf8_non_ascii.txt", _utf8_with_non_ascii()),
     ("image.png", _png()),
+    ("decodes_but_is_not_text.bin", _DECODES_BUT_IS_NOT_TEXT),
+    ("nul_striped_binary.bin", _NUL_STRIPED_BINARY),
 ]
 
 
 @pytest.mark.parametrize(
     ("name", "data", "expected"),
-    WIDE_PLANTS + EXTRA_WIDE_CASES,
-    ids=[case[0] for case in WIDE_PLANTS + EXTRA_WIDE_CASES],
+    ALL_WIDE_CASES,
+    ids=[case[0] for case in ALL_WIDE_CASES],
 )
 def test_wide_encodings_are_detected(name: str, data: bytes, expected: str) -> None:
     assert wide_encoding(data) == expected, name
@@ -247,11 +404,31 @@ def test_wide_encodings_are_detected(name: str, data: bytes, expected: str) -> N
 
 @pytest.mark.parametrize(("name", "data"), CONTROLS, ids=[case[0] for case in CONTROLS])
 def test_utf8_and_binary_controls_are_not_flagged(name: str, data: bytes) -> None:
-    if name == "image.png":
-        # Otherwise the binary control would stop at the NUL check and never
-        # reach the decode path it exists to exercise.
+    if name.endswith((".png", ".bin")):
+        # Otherwise a binary control would stop at the NUL check and never reach
+        # the readings it exists to exercise.
         assert b"\x00" in data
     assert wide_encoding(data) is None
+
+
+def test_the_control_character_rule_decides_the_decodable_binary_control(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`_reads_as_text` must be REACHED and DECISIVE, not merely present.
+
+    Three mutations of that rule - always returning True, admitting U+0000, and
+    dropping ESC - all left the suite green while the only binary control was
+    the 67-byte PNG, because an odd byte count failed every decode before the
+    rule was ever called. This test pins the rule onto the decided path: the
+    control is clean, and it stops being clean the moment the rule is loosened.
+    """
+    assert wide_encoding(_DECODES_BUT_IS_NOT_TEXT) is None
+    monkeypatch.setattr(sys.modules[__name__], "_reads_as_text", lambda text: True)
+    assert wide_encoding(_DECODES_BUT_IS_NOT_TEXT) is not None, (
+        "a binary control that decodes strictly is no longer rejected BY the "
+        "control-character rule, so that rule is untested dead weight again: it is "
+        "either unreachable, or something upstream of it now rejects this blob"
+    )
 
 
 def test_scan_flags_exactly_the_planted_wide_files_in_a_throwaway_repo(tmp_path: Path) -> None:
@@ -263,7 +440,7 @@ def test_scan_flags_exactly_the_planted_wide_files_in_a_throwaway_repo(tmp_path:
     nested = repo / "docs" / "pipeline"
     nested.mkdir(parents=True)
     names = []
-    for name, data, _expected in WIDE_PLANTS:
+    for name, data, _expected in ALL_WIDE_CASES:
         (nested / name).write_bytes(data)
         names.append(f"docs/pipeline/{name}")
     for name, data in CONTROLS:
@@ -272,5 +449,5 @@ def test_scan_flags_exactly_the_planted_wide_files_in_a_throwaway_repo(tmp_path:
     assert _wide_encoded_tracked_files(repo) == [], "nothing is staged yet"
     _git(repo, "add", "--", *names)
     assert sorted(_wide_encoded_tracked_files(repo)) == sorted(
-        (f"docs/pipeline/{name}", expected) for name, _data, expected in WIDE_PLANTS
+        (f"docs/pipeline/{name}", expected) for name, _data, expected in ALL_WIDE_CASES
     )
