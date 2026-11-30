@@ -12,7 +12,8 @@ Each discovery rule here was read from the tool, at the version this repository 
   walks every target with os.walk for files named `.bandit` and loads the one it finds
   (two or more exit 2). The walk does not apply `-x`, so a `.bandit` under tests/
   counts. CI's bandit step passes no `--ini`. bandit reads pyproject.toml only when
-  `-c` names it.
+  `-c` names it. Its exclusion flags are `-x` and `--exclude`, so the step's value is
+  read back out of the workflow and compared whole - see `bandit_exclusions`.
 * pytest 9.1.1, `locate_config` and `load_config_dict_from_file` in
   _pytest/config/findpaths.py: starting at each argument (tests/ for CI's
   `python -m pytest tests/`) and moving up through its parents, the first directory
@@ -22,7 +23,13 @@ Each discovery rule here was read from the tool, at the version this repository 
   bare [pytest] there fails the run) and pyproject.toml with [tool.pytest] or
   [tool.pytest.ini_options]. So tests/pytest.toml, or a root pytest.toml beside
   pytest.ini, replaces pytest.ini. A conftest.py loads from every directory pytest
-  collects, and a hook in any of them sees every collected item.
+  collects, and a hook in any of them sees every collected item. pytest takes those
+  hooks from the module's ATTRIBUTES, not from its `def` statements: `parse_hookimpl_opts`
+  in _pytest/config/__init__.py registers any attribute named `pytest_*` that is a
+  routine, so a lambda or an imported name installs one. `locate_config`'s caller also
+  reads `collect_ignore` and `collect_ignore_glob` out of the same namespace
+  (_pytest/main.py), and either drops files from collection outright. So one line in an
+  allowlisted conftest.py can remove this module - see `conftest_hooks`.
 * ruff, "Config file discovery" in docs/configuration.md, the same text at 0.16.1 and
   at 0.17.1 (CI's pin): every file uses its closest pyproject.toml, ruff.toml or
   .ruff.toml, settings are not merged across files, .ruff.toml outranks ruff.toml,
@@ -43,14 +50,27 @@ Measured 2026-11-29 on CPython 3.12.14, 3.13.15 and 3.14.7:
 `type` statements, PEP 696 type parameter defaults (3.13 and later) and the PEP 758
 and PEP 750 forms (3.14). It ACCEPTS every PEP 701 f-string that 3.11 refuses: a
 nested string that reuses the enclosing quote, a backslash or a comment inside a
-replacement field, and a single-quoted f-string whose replacement field spans lines.
-It also accepts a third level of format-spec nesting, which 3.11 refuses as "nested
-too deeply". So on 3.12 and later `syntax_newer_than_311` adds a token pass and an
-AST pass for exactly those forms. It was checked against the 3.11.15 grammar on 7,690
-generated f-string sources that parse on 3.12 (3,470 of them refused by 3.11, 4,220
-accepted), and it disagreed with 3.11 on none, on each of the three interpreters. On
-3.11 itself `ast.parse` is the 3.11 grammar, so the extra passes are skipped. A form
-outside that corpus is unmeasured.
+replacement field, a single-quoted f-string whose replacement field spans lines, and a
+conversion that is not followed immediately by `:` or `}`. It also accepts a third
+level of format-spec nesting, which 3.11 refuses as "nested too deeply". So on 3.12
+and later `syntax_newer_than_311` adds a replacement-field pass and an AST pass for
+exactly those forms. It was checked against the 3.11.15 grammar on 7,690 generated
+f-string sources that parse on 3.12 (3,470 of them refused by 3.11, 4,220 accepted),
+and it disagreed with 3.11 on none, on each of the three interpreters. On 3.11 itself
+`ast.parse` is the 3.11 grammar, so the extra passes are skipped. A form outside that
+corpus is unmeasured.
+
+That corpus was not wide enough. A 2026-11-30 differential run of 1,100 further
+sources - every `{expression}` in the table below crossed with the four quote styles,
+plus adjacency and conversion variants built on purpose - found FOUR distinct forms
+the pass then used accepted while 3.11.15 refuses them, and they are now in
+PEP701_SOURCES: `f'''{'a'''}'''` and its double-quoted twin, where two adjacent string
+tokens merge into the closing quote and each token is clean read alone, and `f"{x!r }"`
+and a conversion with the `}` on the next line. All four parse under
+`feature_version=(3, 11)`, so the AST pass cannot see them either. The pass now reads
+each replacement field as one span of source text, which is what catches a merge, and
+checks a conversion's own text. Re-measured over those 1,100 sources: 156 disagreements
+before, 0 after, identical on 3.11.15, 3.13.15 and 3.14.7.
 
 Limits
 ------
@@ -70,6 +90,7 @@ from __future__ import annotations
 import ast
 import io
 import posixpath
+import re
 import subprocess
 import sys
 import tokenize
@@ -185,22 +206,76 @@ def conftest_drift(paths: Iterable[str]) -> tuple[list[str], list[str]]:
     return unexpected, sorted(set(CONFTEST_ALLOWLIST) - set(found))
 
 
+# The names pytest reads straight out of a conftest module's namespace.
+#
+# `pytest_*` covers every hook: parse_hookimpl_opts in _pytest/config/__init__.py
+# registers ANY attribute of the module whose name has that prefix and which is a
+# routine, so `pytest_collection_modifyitems = lambda config, items: items.clear()`,
+# `from tests._h import pytest_collection_modifyitems` and `import m as pytest_x` all
+# install a hook without a `def`. collect_ignore and collect_ignore_glob are read by
+# _pytest/main.py and drop paths from collection outright, which is the same power.
+# So a binding of any shape under one of these names is reported, not only a `def`.
+CONFTEST_COLLECTION_NAMES = ("collect_ignore", "collect_ignore_glob")
+# Reported for `from x import *`, which can bring in any of the above unseen.
+STAR_IMPORT = "import *"
+# Statements that define a name AND run their body in their own namespace.
+_DEFINITION = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+_NESTED_SCOPE = (*_DEFINITION, ast.Lambda)
+
+
+def _reaches_pytest(name: str) -> bool:
+    return name.startswith("pytest_") or name in CONFTEST_COLLECTION_NAMES
+
+
+def _module_scope_nodes(tree: ast.Module) -> list[ast.AST]:
+    """Every node of `tree` that executes in the module's own namespace.
+
+    Deliberately not `ast.walk`, which descends into nested `def` and `class` bodies:
+    a helper named pytest_x inside another function binds no module attribute, while a
+    binding inside a module-level `if`, `try` or `for` does, so the traversal has to
+    prune by subtree. `ast.walk` plus `continue` cannot express that - `continue`
+    skips the one node and still visits its children. A nested body is pruned; the
+    decorators, defaults and annotations around it are kept, because those evaluate
+    here and a walrus in one binds here.
+    """
+    nodes: list[ast.AST] = []
+    pending: list[ast.AST] = [tree]
+    while pending:
+        node = pending.pop()
+        nodes.append(node)
+        for field, value in ast.iter_fields(node):
+            if field == "body" and isinstance(node, _NESTED_SCOPE):
+                continue
+            for item in value if isinstance(value, list) else [value]:
+                if isinstance(item, ast.AST):
+                    pending.append(item)
+    return nodes
+
+
 def conftest_hooks(sources: Mapping[str, str]) -> list[tuple[str, str]]:
-    """(path, name) of every pytest hook function or pytest_plugins assignment."""
-    found = []
+    """(path, name) of every module-level binding in a conftest that pytest would read.
+
+    Any binding shape counts, because pytest reads the resulting ATTRIBUTE and not the
+    statement: a `def`, a plain or annotated assignment, `+=`, tuple unpacking, a
+    walrus, an imported name or alias, and `import *`. Returned in path and line order.
+    """
+    found: set[tuple[str, int, str]] = set()
     for path, source in sources.items():
-        for node in ast.walk(_parse(source)):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                if node.name.startswith("pytest_"):
-                    found.append((path, node.name))
-            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                found += [
-                    (path, "pytest_plugins")
-                    for t in targets
-                    if isinstance(t, ast.Name) and t.id == "pytest_plugins"
-                ]
-    return found
+        for node in _module_scope_nodes(_parse(source)):
+            if isinstance(node, _DEFINITION):
+                names = [node.name]
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                names = [node.id]
+            elif isinstance(node, ast.Import):
+                names = [a.asname or a.name.split(".")[0] for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                names = [STAR_IMPORT if a.name == "*" else a.asname or a.name for a in node.names]
+            else:
+                continue
+            found |= {
+                (path, node.lineno, n) for n in names if n == STAR_IMPORT or _reaches_pytest(n)
+            }
+    return [(path, name) for path, _, name in sorted(found)]
 
 
 # ---------------------------------------------------------------------------
@@ -238,32 +313,83 @@ def stray_ruff_configs(paths: Iterable[str], contents: Mapping[str, str]) -> lis
 # Unscanned trees (G-11)
 # ---------------------------------------------------------------------------
 
-# The -x argument of the bandit step in .github/workflows/security.yml, verbatim.
-BANDIT_EXCLUDE_ARG = "-x ./tests/,./.ci_test_venv/,./.venv/,./build/"
+# The value of the -x argument of the bandit step in .github/workflows/security.yml.
+BANDIT_EXCLUDE_LIST = "./tests/,./.ci_test_venv/,./.venv/,./build/"
+BANDIT_EXCLUDE_ARG = f"-x {BANDIT_EXCLUDE_LIST}"
 # Its trees as path prefixes, less tests/, which is the suite itself.
 UNSCANNED_TREES = tuple(
-    entry[2:] for entry in BANDIT_EXCLUDE_ARG.split(" ", 1)[1].split(",") if entry != "./tests/"
+    entry[2:] for entry in BANDIT_EXCLUDE_LIST.split(",") if entry != "./tests/"
 )
 # The importable names of the unscanned trees; .venv and .ci_test_venv have none.
 UNSCANNED_PACKAGES = ("tests", "build")
+
+# bandit's exclusion flags, as its argparse declares them: -x and --exclude, the long
+# form with a space or an `=`. A following space or `=` is required so that another
+# flag beginning with -x does not match.
+BANDIT_EXCLUDE_FLAG = re.compile(r"(?:^|\s)(?:-x|--exclude)(?:\s+|=)(\S+)")
+# A bandit invocation: the word delimited, so a `bandit:` job key and a `` `bandit` ``
+# in prose do not count as command lines.
+BANDIT_COMMAND = re.compile(r"(?:^|\s)bandit\s")
+
+
+def bandit_exclusions(workflow: str) -> list[str]:
+    """The value of every exclusion flag on a bandit command line in `workflow`.
+
+    Returned so a caller can compare the list for EQUALITY. A substring test cannot:
+    a WIDENED argument such as `-x ./tests/,./build/,./src/,./scripts/` CONTAINS the
+    expected `-x ./tests/,./build/`, so `BANDIT_EXCLUDE_ARG in workflow` passes while
+    src/ and scripts/ have silently left the scan. Returning the values also makes a
+    bandit step this cannot read fail closed: it yields nothing and the equality fails.
+    """
+    return [
+        match.group(1)
+        for line in workflow.splitlines()
+        if BANDIT_COMMAND.search(line)
+        for match in BANDIT_EXCLUDE_FLAG.finditer(line)
+    ]
 
 
 def tracked_in_unscanned_trees(paths: Iterable[str]) -> list[str]:
     return [p for p in paths if p.startswith(UNSCANNED_TREES)]
 
 
-def _dynamic_import_target(node: ast.Call) -> str | None:
+# The dynamic-import functions whose first argument is a module name.
+DYNAMIC_IMPORT_NAMES = ("import_module", "__import__")
+
+
+def _dynamic_import_aliases(tree: ast.AST) -> dict[str, str]:
+    """Local name -> the dynamic-import function imported under it.
+
+    `from importlib import import_module as im` makes a bare `im("tests.foo")` a
+    dynamic import, which reading the call alone cannot see. Collected over the whole
+    module, nested scopes included: a name bound inside a function still calls the
+    same function, and over-collecting only widens what this guard flags.
+    """
+    aliases = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name in DYNAMIC_IMPORT_NAMES:
+                    aliases[alias.asname or alias.name] = alias.name
+    return aliases
+
+
+def _dynamic_import_target(node: ast.Call, aliases: Mapping[str, str]) -> str | None:
     """The module named by a string-literal importlib.import_module or __import__ call."""
     func = node.func
     if isinstance(func, ast.Name):
-        name = func.id
+        name = aliases.get(func.id, func.id)
     elif isinstance(func, ast.Attribute):
         name = func.attr
     else:
         return None
-    if name not in ("import_module", "__import__") or not node.args:
+    if name not in DYNAMIC_IMPORT_NAMES:
         return None
-    first = node.args[0]
+    # Both functions take the module name as `name`, so a keyword call reaches the
+    # same import: importlib.import_module(name="tests.foo") and __import__(name=...).
+    first = node.args[0] if node.args else None
+    if first is None:
+        first = next((k.value for k in node.keywords if k.arg == "name"), None)
     if not (isinstance(first, ast.Constant) and isinstance(first.value, str)):
         return None
     target = first.value
@@ -278,21 +404,25 @@ def _dynamic_import_target(node: ast.Call) -> str | None:
 def imports_of_unscanned_packages(sources: Mapping[str, str]) -> list[tuple[str, int, str]]:
     """(path, line, module) for each import of tests or build from outside tests/.
 
-    Reads Import, absolute ImportFrom, and string-literal importlib.import_module and
-    __import__ calls. A module name built at run time, runpy, and loading a file by
-    path are not read.
+    Reads Import, absolute ImportFrom, and importlib.import_module and __import__
+    calls whose module name is a string literal - through an import alias
+    (`import_module as im`) and as the `name=` keyword as well as positionally. A
+    module name built at run time, runpy, loading a file by path, and sys.path
+    insertion are not read.
     """
     found = []
     for path, source in sources.items():
         if path.startswith("tests/"):
             continue
-        for node in ast.walk(_parse(source)):
+        tree = _parse(source)
+        aliases = _dynamic_import_aliases(tree)
+        for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 targets = [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom):
                 targets = [node.module] if node.level == 0 and node.module else []
             elif isinstance(node, ast.Call):
-                target = _dynamic_import_target(node)
+                target = _dynamic_import_target(node, aliases)
                 targets = [target] if target else []
             else:
                 continue
@@ -321,14 +451,45 @@ def _breaks_311(text: str, quote: str) -> bool:
     return len(quote) == 1 and ("\n" in text or "\r" in text)
 
 
+def _is_tight_conversion(tokens: list[tokenize.TokenInfo], index: int) -> bool:
+    """Whether the `!` at `index` is a conversion 3.11's f-string grammar would accept.
+
+    3.11 required the conversion character and then `:` or `}` with NOTHING between,
+    not a space and not a newline: `f"{x!r }"`, `f"{x!r :>5}"` and a `}` on the next
+    line are all "f-string: expecting '}'" there and all parse from 3.12 on. `!=` is
+    one OP token, so only a real conversion marker reaches here.
+    """
+    after = tokens[index + 1 : index + 3]
+    return (
+        len(after) == 2
+        and after[0].start == tokens[index].end
+        and after[1].start == after[0].end
+        and after[1].type == tokenize.OP
+        and after[1].string in ("}", ":")
+    )
+
+
 def pep701_fstring_lines(source: str) -> list[int]:
     """First lines of f-strings only the PEP 701 tokenizer accepts (Python 3.12 and later).
 
     3.11 lexed an f-string as one string literal, then parsed each replacement field
-    with three extra refusals. So a field may not hold the enclosing quote (in any
-    token, nested f-strings included), a backslash or a comment, and a single-quoted
-    f-string may not span lines. Each field token, and the source between two field
-    tokens, is checked against the quote of every f-string it sits inside.
+    with four extra refusals. So a field may not hold the enclosing quote (nested
+    f-strings included), a backslash or a comment, a single-quoted f-string's field
+    may not span lines, and a conversion must be followed immediately by `:` or `}`.
+
+    Each field is checked as ONE span of source text, from just after its `{` to its
+    matching `}`, against the quote of every f-string it sits inside. Checking token
+    by token instead missed every case where ADJACENT tokens merge into the closing
+    quote. In `f'''{'a'''}'''` the field holds the two string tokens `'a'` and `''`:
+    neither is a triple quote on its own, and there is no source between them to
+    check, while the field text `'a'''` does close the f-string. 3.11 reports
+    "unmatched '}'" for it, and 3.12 on accept it.
+
+    Brace depth is tracked so a dict, a slice or a nested format-spec field inside a
+    replacement field does not end it early; `{{` and `}}` arrive as FSTRING_MIDDLE
+    rather than OP, so an escaped brace cannot move the depth. The literal parts of an
+    f-string are never inside a field and so are never checked, which is what keeps a
+    quote or a backslash in the literal text from being flagged.
     """
     lines: list[str] = []
     buffer = io.StringIO(source)
@@ -338,26 +499,41 @@ def pep701_fstring_lines(source: str) -> list[int]:
         lines.append(line)
         return line
 
-    # One entry per open f-string: [quote, first line, end of its last field token].
+    tokens = list(tokenize.generate_tokens(readline))
+    # One frame per open f-string: [quote, first line, brace depth, start of its field].
     open_fstrings: list[list] = []
     flagged: set[int] = set()
-    for tok in tokenize.generate_tokens(readline):
+    for index, tok in enumerate(tokens):
+        if tok.type == FSTRING_START:
+            open_fstrings.append([tok.string.lstrip("rRfFbBuU"), tok.start[0], 0, None])
+            continue
+        if not open_fstrings:
+            continue
         if tok.type == FSTRING_END:
             open_fstrings.pop()
-        literal = tok.type == FSTRING_MIDDLE
-        if literal and open_fstrings:
-            open_fstrings[-1][2] = None
-        for entry in open_fstrings[:-1] if literal else open_fstrings:
-            quote, first_line, last_end = entry
-            if (
-                tok.type == tokenize.COMMENT
-                or _breaks_311(tok.string, quote)
-                or (last_end is not None and _breaks_311(_span(lines, last_end, tok.start), quote))
-            ):
-                flagged.add(first_line)
-            entry[2] = tok.end
-        if tok.type == FSTRING_START:
-            open_fstrings.append([tok.string.lstrip("rRfFbBuU"), tok.start[0], None])
+            continue
+        # A COMMENT token can only be inside a replacement field: a `#` in the literal
+        # text is FSTRING_MIDDLE. So this flags the field without reading `#` from the
+        # text, which would wrongly flag `f"{'#'}"` - a nested string 3.11 accepts.
+        if tok.type == tokenize.COMMENT or (
+            tok.type == tokenize.OP
+            and tok.string == "!"
+            and not _is_tight_conversion(tokens, index)
+        ):
+            flagged.update(entry[1] for entry in open_fstrings)
+        if tok.type != tokenize.OP or tok.string not in ("{", "}"):
+            continue
+        frame = open_fstrings[-1]
+        if tok.string == "{":
+            frame[2] += 1
+            if frame[2] == 1:
+                frame[3] = tok.end
+        else:
+            frame[2] -= 1
+            if frame[2] == 0 and frame[3] is not None:
+                field = _span(lines, frame[3], tok.start)
+                flagged.update(e[1] for e in open_fstrings if _breaks_311(field, e[0]))
+                frame[3] = None
     return sorted(flagged)
 
 
@@ -458,7 +634,11 @@ def test_the_live_tree_tracks_no_ruff_config_but_the_root_pyproject(
 
 def test_the_excluded_trees_are_the_bandit_steps_own() -> None:
     workflow = (ROOT / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
-    assert BANDIT_EXCLUDE_ARG in workflow, "the bandit step's -x list moved; update this test"
+    assert bandit_exclusions(workflow) == [BANDIT_EXCLUDE_LIST], (
+        "the bandit step's exclusion list changed; update BANDIT_EXCLUDE_LIST. Compared "
+        "for EQUALITY on purpose: a widened list CONTAINS the expected one, so a "
+        "substring test passes while the added trees leave the scan."
+    )
     assert UNSCANNED_TREES == (".ci_test_venv/", ".venv/", "build/")
 
 
@@ -574,6 +754,74 @@ def test_conftest_hook_check_flags_hooks_and_plugins_but_not_fixtures() -> None:
     ]
 
 
+# Every binding shape pytest honours that a `def`-and-plain-assignment check misses.
+# Each was read off pytest 9.1.1: parse_hookimpl_opts takes any routine attribute named
+# pytest_*, and _pytest/main.py reads collect_ignore and collect_ignore_glob. All eight
+# returned [] before 2026-11-30.
+HOOK_BINDING_FORMS = {
+    "collect_ignore": ("collect_ignore = ['test_a.py']\n", "collect_ignore"),
+    "collect_ignore_glob": ("collect_ignore_glob = ['test_*.py']\n", "collect_ignore_glob"),
+    "augmented_assignment": ("collect_ignore += ['test_a.py']\n", "collect_ignore"),
+    "annotated_assignment": ("collect_ignore: list = ['test_a.py']\n", "collect_ignore"),
+    "lambda_hook": (
+        "pytest_collection_modifyitems = lambda config, items: items.clear()\n",
+        "pytest_collection_modifyitems",
+    ),
+    "imported_hook": (
+        "from tests._h import pytest_collection_modifyitems\n",
+        "pytest_collection_modifyitems",
+    ),
+    "import_aliased_to_a_hook_name": ("import tests._h as pytest_plugins\n", "pytest_plugins"),
+    "star_import": ("from tests._h import *\n", STAR_IMPORT),
+    "tuple_unpacking": ("pytest_plugins, _ = ['x'], 1\n", "pytest_plugins"),
+    "walrus": ("print(pytest_plugins := ['x'])\n", "pytest_plugins"),
+    "bound_inside_a_module_level_if": (
+        "import os\nif os.environ.get('CI'):\n    collect_ignore = ['test_a.py']\n",
+        "collect_ignore",
+    ),
+    "bound_inside_a_module_level_try": (
+        "try:\n    import x\nexcept ImportError:\n    collect_ignore_glob = ['*']\n",
+        "collect_ignore_glob",
+    ),
+    "bound_by_a_module_level_for": (
+        "for collect_ignore in [['a']]:\n    pass\n",
+        "collect_ignore",
+    ),
+    "async_def_hook": (
+        "async def pytest_collection_modifyitems(config, items):\n    items.clear()\n",
+        "pytest_collection_modifyitems",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("source", "name"), list(HOOK_BINDING_FORMS.values()), ids=list(HOOK_BINDING_FORMS)
+)
+def test_conftest_hook_check_flags_every_binding_shape_pytest_reads(
+    source: str, name: str
+) -> None:
+    assert conftest_hooks({"tests/conftest.py": source}) == [("tests/conftest.py", name)]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # A nested def binds nothing pytest can see, which is why the traversal prunes
+        # a function body rather than walking every node.
+        "def outer():\n    def pytest_collection_modifyitems(config, items):\n        pass\n",
+        "class C:\n    def pytest_collection_modifyitems(self, config, items):\n        pass\n",
+        "class C:\n    collect_ignore = ['test_a.py']\n",
+        "def f(items=None):\n    collect_ignore = ['a']\n    return collect_ignore\n",
+        # Names that only resemble one.
+        "pytest = 1\npytestmark = []\ncollect_ignored = ['a']\nignore_collect = ['a']\n",
+        "import pytest\nfrom pathlib import Path\n",
+        "@pytest.fixture\ndef shared():\n    return 1\n",
+    ],
+)
+def test_conftest_hook_check_passes_bindings_pytest_cannot_reach(source: str) -> None:
+    assert conftest_hooks({"tests/conftest.py": source}) == []
+
+
 @pytest.mark.parametrize(
     ("path", "text"),
     [
@@ -599,6 +847,44 @@ def test_ruff_check_passes_the_root_pyproject_and_a_nested_one_without_ruff() ->
     assert stray_ruff_configs(list(contents), contents) == []
 
 
+BANDIT_STEP = f"        run: bandit -r . -ll {BANDIT_EXCLUDE_ARG}\n"
+
+
+def test_bandit_exclusion_check_reads_a_widened_list_as_different() -> None:
+    assert bandit_exclusions(BANDIT_STEP) == [BANDIT_EXCLUDE_LIST]
+    widened = BANDIT_STEP.rstrip("\n") + ",./src/,./scripts/\n"
+    # The substring test this replaced, kept as the demonstration: it PASSES on a list
+    # that has dropped src/ and scripts/ from the scan.
+    assert BANDIT_EXCLUDE_ARG in widened
+    assert bandit_exclusions(widened) == [f"{BANDIT_EXCLUDE_LIST},./src/,./scripts/"]
+    assert bandit_exclusions(widened) != [BANDIT_EXCLUDE_LIST]
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("        run: bandit -r . --exclude=./build/\n", ["./build/"]),
+        ("        run: bandit -r . --exclude ./build/\n", ["./build/"]),
+        ("        run: bandit -r . -x ./build/ -x ./dist/\n", ["./build/", "./dist/"]),
+        # A narrowed list is a different value too, in the other direction.
+        ("        run: bandit -r . -ll -x ./tests/\n", ["./tests/"]),
+        # No exclusion at all: the whole tree scanned, still not the pinned value.
+        ("        run: bandit -r . -ll\n", []),
+        # Not bandit, so not bandit's exclusions.
+        ("        run: ruff check . -x ./build/\n", []),
+        # Prose and the job key, which name bandit without invoking it.
+        ("  bandit:\n", []),
+        ("        # the `bandit` job declares -x ./src/\n", []),
+        # A flag that merely starts with -x.
+        ("        run: bandit -r . -xyz ./build/\n", []),
+    ],
+)
+def test_bandit_exclusion_check_reads_only_a_bandit_command_line(
+    line: str, expected: list[str]
+) -> None:
+    assert bandit_exclusions(line) == expected
+
+
 def test_unscanned_tree_check_flags_files_tracked_there() -> None:
     planted = ["build/lib/helper.py", ".venv/lib/site.py", ".ci_test_venv/x.py"]
     assert tracked_in_unscanned_trees(["src/a.py", *planted]) == planted
@@ -621,6 +907,25 @@ def test_unscanned_tree_check_passes_lookalikes() -> None:
         ("from importlib import import_module\nimport_module('.run', 'tests')\n", "tests.run"),
         ("import importlib\nimportlib.import_module('.x', package='build')\n", "build.x"),
         ("__import__('build')\n", "build"),
+        # Through an import alias: the call alone says only that `im` was called, so
+        # the module's ImportFrom statements are read first. Returned [] before
+        # 2026-11-30.
+        ("from importlib import import_module as im\nim('tests.foo')\n", "tests.foo"),
+        (
+            "from importlib import import_module as _im\n_im('.run', 'tests')\n",
+            "tests.run",
+        ),
+        # As the `name=` keyword, which both functions accept.
+        ("import importlib\nimportlib.import_module(name='tests.foo')\n", "tests.foo"),
+        ("__import__(name='tests')\n", "tests"),
+        (
+            "import importlib\nimportlib.import_module(name='.x', package='build')\n",
+            "build.x",
+        ),
+        (
+            "from importlib import import_module as im\nim(name='build.lib')\n",
+            "build.lib",
+        ),
     ],
 )
 def test_import_check_flags_scanned_code_importing_an_unscanned_tree(
@@ -640,6 +945,18 @@ def test_import_check_passes_lookalikes_relative_imports_and_the_suite_itself() 
             "importlib.import_module('.helper')\n"
             "import buildtools\n"
         ),
+        "src/c.py": (
+            # A `name=` keyword whose value is not a literal, and a keyword that is
+            # not the module name at all.
+            "import importlib\n"
+            "target = 'tests.helper'\n"
+            "importlib.import_module(name=target)\n"
+            "__import__(name=target)\n"
+            "__import__('os', fromlist=['tests'])\n"
+            # An alias of something else entirely, called with an unscanned name.
+            "from json import loads as im\n"
+            "im('tests.helper')\n"
+        ),
         "tests/test_c.py": "from tests.helper import run\n",
     }
     assert imports_of_unscanned_packages(sources) == []
@@ -654,6 +971,15 @@ PEP701_SOURCES = {
     "single_quoted_field_continued": 'y = f"{1 + \\\n 2}"\n',
     "third_format_spec_level": "w = 1\ny = f'{3:{w:{w}}}'\n",
     "same_quote_nested_crlf": 'x = {"a": 1}\r\ny = f"{x["a"]}"\r\n',
+    # The four forms a 2026-11-30 differential fuzz found the TOKEN-BY-TOKEN check
+    # missing. The first two merge two adjacent string tokens into the closing quote,
+    # so each token and the empty source between them is clean while the field text is
+    # not; 3.11 reports "unmatched '}'". The last two put a space and a newline between
+    # the conversion and the `}`, which 3.11 refuses with "f-string: expecting '}'".
+    "adjacent_tokens_merge_into_triple_dq": 'y = f"""{"a"""}"""\n',
+    "adjacent_tokens_merge_into_triple_sq": "y = f'''{'a'''}'''\n",
+    "conversion_then_space": 'x = 1\ny = f"{x!r }"\n',
+    "conversion_then_newline": 'x = 1\ny = f"""{x!r\n}"""\n',
 }
 
 SYNTAX_CASES = [
@@ -671,6 +997,18 @@ SYNTAX_CASES = [
     pytest.param("y = f'a\\\nb{1}'\n", True, id="continued_literal"),
     pytest.param("type = 1\nprint(type)\n", True, id="type_as_a_name"),
     pytest.param("try:\n    pass\nexcept* ValueError:\n    pass\n", True, id="except_star"),
+    # Forms 3.11 ACCEPTS that sit one character from the four refusals added above, so
+    # the conversion rule and the whole-field span cannot be widened without failing
+    # one of them. Each was confirmed against CPython 3.11.15 on 2026-11-30.
+    pytest.param("x = 1\ny = f'{x!r}'\n", True, id="conversion_then_brace"),
+    pytest.param("x = 1\ny = f'{x!r:>5}'\n", True, id="conversion_then_spec"),
+    pytest.param("x = 1\ny = f'{x !r}'\n", True, id="space_before_conversion"),
+    pytest.param('y = f"{1 != 2}"\n', True, id="not_equal_is_not_a_conversion"),
+    pytest.param("w = 1\nx = 1\ny = f'{x:>{w!r}}'\n", True, id="conversion_in_a_nested_spec"),
+    pytest.param('x = 1\ny = f"""{x:>\n5}"""\n', True, id="triple_quoted_spec_spans_lines"),
+    pytest.param("y = f\"{ {'a': 1}['a'] }\"\n", True, id="dict_literal_inside_a_field"),
+    pytest.param("x = 1\ny = f'{x:\"}'\n", True, id="other_quote_in_the_spec"),
+    pytest.param("y = f\"{'a' 'b'}\"\n", True, id="adjacent_tokens_that_do_not_merge"),
 ]
 
 
