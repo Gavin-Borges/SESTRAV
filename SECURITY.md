@@ -625,6 +625,28 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     advisory, if tracked code starts calling `anyio.run_process()` or
     `anyio.open_process()`, or if a package these locks pin starts passing either one a
     single `PathLike` command.
+  - **Re-reviewed on 2026-11-29 (UTC),** one day after the first weekly date. anyio has
+    no release after 4.16.0, which is still the newest on GitHub's releases and tags and
+    in PyPI's version list, and GitHub's compare of `4.16.0...71f5af9dbd` puts the fix
+    18 commits ahead of 4.16.0 and 0 behind it, so no release carries it. GitHub's
+    advisory database still returns 404 for the advisory, and pip-audit's OSV and PyPI
+    feeds report nothing against anyio 4.14.2. The five locks above still pin anyio
+    4.14.2, no other tracked lock pins it, and no tracked Python file calls anyio. The
+    six packages the locks record as requiring anyio are at fastapi 0.163.2, starlette
+    1.3.1, streamlit 1.66.1, httpx 0.28.1, mcp 1.30.0 and sse-starlette 3.4.4, and in
+    those versions the only calls to `open_process` or `run_process` are still mcp
+    1.30.0's three, each passing `[command, *args]`. The acceptance and its triggers
+    stand; the next weekly re-review is due 2026-12-05 (UTC).
+  - **Re-checked on 2026-11-30 (UTC) for a routine relock** that moved fastapi from
+    0.163.2 to 0.165.0 and starlette from 1.3.1 to 1.10.0 in `requirements.txt`,
+    `environments/requirements.lock`, `environments/requirements-api.txt` and
+    `environments/requirements-demo.txt`; `environments/requirements-semgrep.txt` keeps
+    starlette 1.3.1. All five locks above still pin anyio 4.14.2, which both new releases
+    admit (fastapi 0.165.0 requires `anyio>=4.1.0`, starlette 1.10.0 `anyio>=4.0.0,<5`),
+    and the same six packages still require it. No `.py` file in the fastapi 0.165.0 or
+    the starlette 1.10.0 wheel, each matching its locked sha256, names `open_process` or
+    `run_process`, so mcp 1.30.0's three remain the only such calls. This re-check moves
+    no date: the acceptance, its triggers and the 2026-12-05 (UTC) re-review stand.
 
 - **websockets: unbounded empty fragments can exhaust process memory
   (GHSA-6m5v-9gmr-5665):** Risk-accepted on 2026-11-28 (UTC) by maintainer
