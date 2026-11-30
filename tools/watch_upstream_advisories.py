@@ -856,8 +856,12 @@ def _classify(
         return UNDETERMINED, "single-version-pin-above-unresolved", note
     if not in_range(pin, clauses, spec):
         # On any release line: a fix at or below the lower bound shows the range is incomplete
-        # below it, so no pin under that fix is known to be unaffected.
-        if any(pin < fix for fix in set_aside):
+        # below it, so no pin under that fix is known to be unaffected - UNLESS the set-aside
+        # fixes resolve this pin on its OWN release line, which `patched_resolves` decides by
+        # the same per-line reading used inside the range. Without that second test a pin at or
+        # above its own line's backport is doubted permanently: no acceptance can clear an
+        # UNDETERMINED row, so such a run exits 1 until the pin changes release line.
+        if any(pin < fix for fix in set_aside) and not patched_resolves(pin, set_aside, 0)[0]:
             return UNDETERMINED, BELOW_RANGE_RULE, note
         written = [fix for fix in mentioned if floor is not None and Version(fix.public) <= floor
                    and pin < fix]
