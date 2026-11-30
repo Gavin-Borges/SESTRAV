@@ -17,6 +17,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **`docs/pipeline/dag.svg` is now stored as UTF-8, and a new test fails if any tracked file
+  is stored as UTF-16 or UTF-32 text (security sweep findings SCR-03 and S76-30).** The
+  pipeline diagram was ASCII-only text written as UTF-16LE with no byte-order mark, under an
+  XML declaration naming UTF-8, so git treated it as binary and a strict XML parser refused
+  it: Python's expat 2.8.1 reports `encoding specified in XML declaration is incorrect` on
+  the old file and parses the re-encoded one. Re-encoding changes no character: the
+  UTF-16LE reading of the old blob and the UTF-8 reading of the new one are the same 7,864
+  characters on 117 lines, all ASCII, with no CR and no byte-order mark. Nothing in the
+  tracked tree names, regenerates or pins the file, so no other record changes with it. A
+  UTF-16 or UTF-32 file puts a NUL byte beside every ASCII character, so a gate that matches
+  ASCII patterns against a file's bytes reads past it. `scripts/check_secrets.py` already
+  reads the wide encodings, but the path scan in `pii_scan.yml` greps the bytes of a diff:
+  measured locally in a throwaway repository with that workflow's own diff options and its
+  `/home/` pattern, a home-directory path on an added line of a UTF-8 file gave 1 hit and
+  the same line written as UTF-16LE gave 0. The new test,
+  `tests/test_tracked_text_is_not_wide_encoded.py`, reads every blob in the index, `data/`
+  and `results/` included, and flags a blob that starts with a UTF-16 or UTF-32 byte-order
+  mark, or holds a NUL byte, and decodes strictly in one of those encodings to text. A
+  binary such as the tracked PNG images, which also hold NUL bytes, decodes to no such
+  text and passes. On the tree before this change the test flagged `docs/pipeline/dag.svg`
+  alone. The `pii_scan.yml` path scan itself is unchanged.
 - **`SECURITY.md`'s anyio risk acceptance (GHSA-g36m-r6gw-cj73) records a weekly
   re-review, made on 2026-11-29 (UTC), one day after the first date the entry set.**
   anyio still has no release after 4.16.0, and none carries the fix; the advisory is
