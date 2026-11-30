@@ -891,6 +891,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   it, which is why the fallback was load-bearing.
 
 ### Changed
+- **The locks move fastapi from 0.163.2 to 0.165.0, starlette from 1.3.1 to 1.10.0, pyyaml
+  to 6.0.4, threadpoolctl to 3.8.0, setuptools to 84.2.1, pytest to 9.2.0 and hypothesis to
+  6.170.17, and `SECURITY.md`'s anyio risk acceptance (GHSA-g36m-r6gw-cj73) records a
+  re-check for the new fastapi and starlette.** These are the bumps of Dependabot's
+  python-minor-patch group in #853, recompiled with `tools/update_dependencies.py` in every
+  spec that pins them, because Dependabot's own `requirements.txt` pinned `cuda-toolkit`
+  with extras, which pip refuses in a constraints file, and dropped setuptools.
+  `environments/requirements-ci-build.in` moves its setuptools with `requirements.in`'s, as
+  `tests/test_release_build_uses_hashed_backend.py` requires, while the setuptools floors in
+  `pyproject.toml` and `environments/requirements-lock.in` stay at 84.1.0, the
+  GHSA-xmj3-9gf7-h52w fix. `environments/requirements-semgrep.txt` keeps starlette 1.3.1,
+  which mcp and sse-starlette require in that tool lock. Both new releases admit anyio 4.14.2, which all five
+  locks that pin anyio still pin, and neither wheel names `open_process` or `run_process`, so
+  the acceptance, its triggers and its 2026-12-05 (UTC) re-review stand. `docs/sbom.json` and
+  `docs/DEPENDENCY_LICENSES.md` are regenerated for the new versions.
 - **`tools/check_hash_pins.py` now rejects options that change where packages come from,
   instead of skipping every option line.** `--extra-index-url`, `--trusted-host`,
   `--find-links` / `-f`, and `--index-url` / `-i` naming anything but PyPI's default index

@@ -637,6 +637,16 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     those versions the only calls to `open_process` or `run_process` are still mcp
     1.30.0's three, each passing `[command, *args]`. The acceptance and its triggers
     stand; the next weekly re-review is due 2026-12-05 (UTC).
+  - **Re-checked on 2026-11-30 (UTC) for a routine relock** that moved fastapi from
+    0.163.2 to 0.165.0 and starlette from 1.3.1 to 1.10.0 in `requirements.txt`,
+    `environments/requirements.lock`, `environments/requirements-api.txt` and
+    `environments/requirements-demo.txt`; `environments/requirements-semgrep.txt` keeps
+    starlette 1.3.1. All five locks above still pin anyio 4.14.2, which both new releases
+    admit (fastapi 0.165.0 requires `anyio>=4.1.0`, starlette 1.10.0 `anyio>=4.0.0,<5`),
+    and the same six packages still require it. No `.py` file in the fastapi 0.165.0 or
+    the starlette 1.10.0 wheel, each matching its locked sha256, names `open_process` or
+    `run_process`, so mcp 1.30.0's three remain the only such calls. This re-check moves
+    no date: the acceptance, its triggers and the 2026-12-05 (UTC) re-review stand.
 
 - **websockets: unbounded empty fragments can exhaust process memory
   (GHSA-6m5v-9gmr-5665):** Risk-accepted on 2026-11-28 (UTC) by maintainer
