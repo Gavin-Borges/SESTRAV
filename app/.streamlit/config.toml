@@ -14,10 +14,17 @@
 # server.allowedHosts change its behaviour there, and browser.serverAddress the
 # URL it prints at start-up (streamlit/web/bootstrap.py, _print_url).
 # tests/test_streamlit_config_binds_loopback.py pins every value below. It also
-# fails if any other tracked file sits in a .streamlit/ folder, or if a tracked
-# file outside the documents it lists sets the Host list or one of the pinned
-# settings it names as a flag or a STREAMLIT_* environment variable, or names an
-# env file.
+# fails if any other tracked file sits in a .streamlit/ folder, or if a line
+# that is not a comment, in a tracked file outside the documents the test
+# lists, names server.address, server.allowedHosts or one of the five settings
+# pinned below because another value would widen access (server.enableCORS,
+# server.corsAllowedOrigins, server.scriptHealthCheckEnabled,
+# browser.serverAddress and global.developmentMode), whether as a flag, a
+# STREAMLIT_* environment variable or the dotted name, or names an env file.
+# For server.address alone it passes over the few lines its ADDRESS_LINES
+# lists, each in its own file, among them Dockerfile.demo's
+# --server.address=0.0.0.0: the container listens on every interface, and
+# docker-compose.yml publishes the port on the host's 127.0.0.1 only.
 
 [server]
 address = "127.0.0.1"

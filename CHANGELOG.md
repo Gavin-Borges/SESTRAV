@@ -77,12 +77,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   WebSocket, but makes the HTTP routes that set a CORS header send
   `Access-Control-Allow-Origin: *` and the WebSocket handler stop the runtime on a
   `debug_shutdown_runtime` message. The test fails if any of those five moves, if any
-  other tracked file sits in a `.streamlit/` folder, or if a tracked file other than
-  `CHANGELOG.md`, `SECURITY.md` and `docs/threat_model.md` sets the Host list or one of
-  the five as a flag or an environment variable, in any of the three spellings above, or
-  names an env file (`env_file:`, `--env-file`). It reads every tracked file, so a compose
-  override file, a `compose.yaml`, a script the image's CMD calls or a Makefile target is
-  covered; a flag assembled from pieces at run time is not. In the image,
+  other tracked file sits in a `.streamlit/` folder, or if a line that is not a comment,
+  in a tracked file other than `CHANGELOG.md`, `SECURITY.md` and `docs/threat_model.md`,
+  names `server.address`, the Host list or one of the five, in any of the three spellings
+  above or as the bare dotted name, or names an env file (`env_file:`, `--env-file`). For
+  `server.address` alone it passes over five lines it lists, each matched whole in its own
+  file: `Dockerfile.demo`'s `--server.address=0.0.0.0` (the container listens on every
+  interface, and `docker-compose.yml` publishes the port on the host's `127.0.0.1` only),
+  the config's `browser.serverAddress` line, a sentence in `app/demo.py`'s docstring that
+  names the override, and two lines of `tests/test_check_dismissal_justifications.py` that
+  read `http.server`'s `server_address`. It reads every tracked file, so a compose override
+  file, a `compose.yaml`, a script the image's CMD calls or a Makefile target is covered,
+  and a second test runs the same scan over a throwaway repository with planted files; a
+  flag assembled from pieces at run time is not covered. In the image,
   `browser.serverAddress` makes streamlit print that one URL in place of its `Local URL`
   and `Network URL` lines, and its `External URL` line when it finds one (read from
   streamlit's `_print_url`; no image was built).

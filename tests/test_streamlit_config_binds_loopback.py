@@ -24,13 +24,15 @@ directory and wins over the other two for every key it sets, while a key it
 leaves unset takes their value; so it sets each widening key to its safe value
 rather than leaving it unset. Only command-line flags and STREAMLIT_*
 environment variables override it, so no tracked file outside a few documents
-may name those keys in either form.
+may name those keys, the Host list or the address in either form, except the
+address on the few lines that ADDRESS_LINES lists.
 """
 
 from __future__ import annotations
 
 import subprocess
 import tomllib
+from collections.abc import Collection
 from pathlib import Path
 
 import pytest
@@ -143,7 +145,7 @@ def test_the_check_accepts_the_expected_settings() -> None:
     assert _violations(_GOOD) == []
 
 
-def _tracked_files() -> list[str]:
+def _tracked_files(root: Path = REPO_ROOT) -> list[str]:
     """Every path `git ls-files` reports, which is what a clone and CI have.
 
     Outside a git work tree (a `git archive` export) nothing can say what is
@@ -152,16 +154,14 @@ def _tracked_files() -> list[str]:
     """
     inside = subprocess.run(
         ["git", "rev-parse", "--is-inside-work-tree"],
-        cwd=REPO_ROOT,
+        cwd=root,
         capture_output=True,
         text=True,
         check=False,
     )
     if inside.returncode != 0 or inside.stdout.strip() != "true":
         pytest.skip("not inside a git work tree, so `git ls-files` cannot report what is tracked")
-    listing = subprocess.run(
-        ["git", "ls-files", "-z"], cwd=REPO_ROOT, capture_output=True, check=True
-    )
+    listing = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True)
     return [entry for entry in listing.stdout.decode("utf-8").split("\0") if entry]
 
 
@@ -203,9 +203,9 @@ WIDENING_KEYS = (
 
 
 # Command-line flags and STREAMLIT_* environment variables outrank the tracked
-# config, so no tracked file may set the Host list or a widening key that way.
-# Each setting has three spellings that streamlit 1.66.1 reads: the flag
-# (--server.allowedHosts), its config environment name
+# config, so no tracked file may set the address, the Host list or a widening
+# key that way. Each setting has three spellings that streamlit 1.66.1 reads:
+# the flag (--server.allowedHosts), its config environment name
 # (STREAMLIT_SERVER_ALLOWED_HOSTS) and click's automatic one for the run
 # command (STREAMLIT_RUN_SERVER_ALLOWEDHOSTS). Lowercasing a line and dropping
 # its dots, dashes and underscores maps all three to one token. An env file
@@ -223,20 +223,53 @@ DOCUMENTS_NAMING_THE_SETTINGS = {
     "SECURITY.md": "the websockets risk acceptance's notes on the demo",
     "docs/threat_model.md": "section 1's note on DNS rebinding and the T7 and T8 rows",
 }
+# server.address is the loopback bind that T7 rests on, so its token is read
+# too. A few tracked lines carry it on purpose or only because of the squash
+# above; each is listed under its file, as the whole line with its outer
+# whitespace stripped, with the reason. On such a line `serveraddress` alone is
+# passed over, so another token on it still fails, and the same text in any
+# other file still fails. Each line must stay in its file, so an entry cannot
+# outlive the line it excuses.
+ADDRESS_LINES = {
+    "Dockerfile.demo": {
+        '"--server.address=0.0.0.0", \\': (
+            "the image's CMD: the container listens on every interface, and"
+            " docker-compose.yml publishes the port on the host's 127.0.0.1 only"
+        ),
+    },
+    "app/.streamlit/config.toml": {
+        'serverAddress = "127.0.0.1"': "browser.serverAddress, which EXPECTED pins",
+    },
+    "app/demo.py": {
+        "interface. A --server.address flag or STREAMLIT_SERVER_ADDRESS overrides the": (
+            "its docstring names what overrides the config"
+        ),
+    },
+    "tests/test_check_dismissal_justifications.py": {
+        "landing_port = landing.server_address[1]": "http.server's attribute, not a setting",
+        'request.full_url = f"http://127.0.0.1:{first.server_address[1]}/start"': (
+            "http.server's attribute, not a setting"
+        ),
+    },
+}
+_ADDRESS = "serveraddress"
 _OVERRIDE_TOKENS = (
-    ("serverallowedhosts",)
+    ("serverallowedhosts", _ADDRESS)
     + tuple((section + key).lower() for section, key in WIDENING_KEYS)
     + ("envfile",)
 )
 
 
-def _overrides(text: str) -> list[str]:
+def _overrides(text: str, passed_over: Collection[str] = ()) -> list[str]:
     found: list[str] = []
     for line in text.splitlines():
         if line.lstrip().startswith("#"):
             continue
         squashed = line.lower().replace(".", "").replace("-", "").replace("_", "")
-        found.extend(t for t in _OVERRIDE_TOKENS if t in squashed)
+        excused = line.strip() in passed_over
+        found.extend(
+            t for t in _OVERRIDE_TOKENS if t in squashed and not (excused and t == _ADDRESS)
+        )
     return found
 
 
@@ -244,6 +277,18 @@ def _as_scanned(data: bytes) -> str:
     # latin-1 decodes every byte, so no file is passed over as unreadable, and
     # dropping NUL bytes first lets the ASCII text of a UTF-16 file through.
     return data.replace(b"\x00", b"").decode("latin-1")
+
+
+def _scan(root: Path, paths: list[str]) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    for path in paths:
+        full = root / path
+        if not full.is_file():  # tracked, but deleted from this working tree
+            continue
+        hits = _overrides(_as_scanned(full.read_bytes()), ADDRESS_LINES.get(path, {}))
+        if hits:
+            found[path] = hits
+    return found
 
 
 def test_no_tracked_file_outside_the_documents_overrides_these_settings() -> None:
@@ -255,20 +300,26 @@ def test_no_tracked_file_outside_the_documents_overrides_these_settings() -> Non
     ]
     # The files that launch the demo today are among those read.
     assert {"Dockerfile.demo", "docker-compose.yml", "app/demo.py"} <= set(scanned)
-    found = {}
-    for path in scanned:
+    gone: dict[str, list[str]] = {}
+    for path, lines in ADDRESS_LINES.items():
         full = REPO_ROOT / path
-        if not full.is_file():  # tracked, but deleted from this working tree
-            continue
-        hits = _overrides(_as_scanned(full.read_bytes()))
-        if hits:
-            found[path] = hits
+        present: set[str] = set()
+        if path in scanned and full.is_file():
+            present = {line.strip() for line in _as_scanned(full.read_bytes()).splitlines()}
+        missing = [line for line in lines if line not in present]
+        if missing:
+            gone[path] = missing
+    assert gone == {}, f"no longer in the file; drop from ADDRESS_LINES: {gone}"
+    found = _scan(REPO_ROOT, scanned)
     assert found == {}, found
 
 
+# Dockerfile.demo's CMD, line for line.
 _CMD = (
-    'CMD ["streamlit", "run", "app/demo.py", "--server.port=8501",\n'
-    '     "--server.address=0.0.0.0", "--server.headless=true",\n'
+    'CMD ["streamlit", "run", "app/demo.py", \\\n'
+    '     "--server.port=8501", \\\n'
+    '     "--server.address=0.0.0.0", \\\n'
+    '     "--server.headless=true", \\\n'
     '     "--browser.gatherUsageStats=false"]\n'
 )
 _ENV = "    environment:\n      - STREAMLIT_BROWSER_GATHER_USAGE_STATS=false\n"
@@ -289,21 +340,49 @@ _ENV = "    environment:\n      - STREAMLIT_BROWSER_GATHER_USAGE_STATS=false\n"
         _ENV.replace("    environment:\n", "    env_file:\n      - demo.env\n    environment:\n"),
         "docker run --env-file demo.env -p 127.0.0.1:8501:8501 sestrav-demo:2.0\n",
         "demo:\n\tstreamlit run app/demo.py --server.allowedHosts '*'\n",
+        "streamlit run app/demo.py --server.address=0.0.0.0\n",
+        _ENV + "      - STREAMLIT_SERVER_ADDRESS=0.0.0.0\n",
+        _ENV + "      - STREAMLIT_RUN_SERVER_ADDRESS=0.0.0.0\n",
+        _CMD.replace("--server.address=0.0.0.0", "--server.address=::"),
     ],
 )
 def test_the_override_check_rejects_each_spelling(text: str) -> None:
-    assert _overrides(text), text
+    # Dockerfile.demo's listed line is passed over here, so each case must fail
+    # on a line of its own.
+    assert _overrides(text, ADDRESS_LINES["Dockerfile.demo"]), text
 
 
 def test_the_override_check_accepts_the_shipped_flags_and_comments() -> None:
     comment = "# Never pass --server.allowedHosts or STREAMLIT_SERVER_ENABLE_CORS here.\n"
-    assert _overrides(_CMD + _ENV + comment) == []
+    assert _overrides(_CMD + _ENV + comment, ADDRESS_LINES["Dockerfile.demo"]) == []
+    # Without its listed line, the image's own address flag fails.
+    assert _overrides(_CMD) == [_ADDRESS]
 
 
 def test_the_scan_reads_a_utf16_file() -> None:
     text = "$env:STREAMLIT_SERVER_ENABLE_CORS = 'false'\r\n"
     for encoding in ("utf-16", "utf-16-le", "utf-16-be"):
         assert _overrides(_as_scanned(text.encode(encoding))), encoding
+
+
+def test_the_scan_reads_every_tracked_file_in_a_planted_repository(tmp_path: Path) -> None:
+    # The live-tree scan has no planted file of its own, so this plants some in
+    # a throwaway repository and runs the same listing and reads over it.
+    tracked = {
+        "run_demo.sh": "streamlit run app/demo.py --server.address=0.0.0.0\n",
+        "address.env": "STREAMLIT_SERVER_ADDRESS=0.0.0.0\n",
+        "Dockerfile.demo": _CMD,
+        "Dockerfile.copy": _CMD,
+    }
+    for name, text in {**tracked, "untracked.sh": tracked["run_demo.sh"]}.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    for args in (["init", "-q"], ["add", "--", *tracked]):
+        subprocess.run(["git", *args], cwd=tmp_path, capture_output=True, check=True)
+    assert _scan(tmp_path, _tracked_files(tmp_path)) == {
+        "run_demo.sh": [_ADDRESS],
+        "address.env": [_ADDRESS],
+        "Dockerfile.copy": [_ADDRESS],
+    }
 
 
 # Every streamlit release from 1.54.0 (the [demo] floor before 2026-11-29) to
