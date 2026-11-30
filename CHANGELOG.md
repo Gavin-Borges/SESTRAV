@@ -17,6 +17,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **`scripts/run_prime_wrapper.py` now resolves the native PRIME binary only at the
+  installer's own root, and no longer runs a PRIME it finds beside itself or on PATH.**
+  The wrapper previously searched the current directory, `./`, `../PRIME2.1/` and
+  `~/PRIME2.1/`, then asked `where`/`which PRIME` for the first PRIME on PATH, and
+  executed whatever that found; it is reached from a plain `snakemake` run through
+  `standardize_outputs.smk`, so a file named PRIME placed in the working directory, its
+  parent, the home directory, or any PATH entry ahead of the real tool was executed in
+  its place. Measured against an export of the previous tree, with a placeholder file in
+  the working directory: the wrapper passed the bare relative name `PRIME` as argv[0],
+  leaving the choice of file to the operating system's own search. The one location now
+  accepted is `SESTRAV_TOOL_ROOT`, defaulting to `~/tools/sestrav_external`, plus
+  `PRIME2.1/PRIME`, which is what `scripts/install_prime_wsl.sh` and
+  `scripts/install_prime_wsl.py` write and the same path the WSL route already probed and
+  exec'd; a `.exe` of that one file is still accepted, as before, and no installer in this
+  repository produces one. None of the five removed locations is written by either
+  installer, and the PATH lookup could not have found an installer-placed PRIME anyway,
+  because the installer appends its PATH line after the early return in Ubuntu's
+  non-interactive `~/.bashrc`. The simulation fallback when PRIME is absent is unchanged,
+  including its exit status and its `simulated=1` rows.
+  `tests/test_run_prime_wrapper_resolution.py` plants placeholder files named PRIME in
+  all five retired locations under `tmp_path`, stubs `subprocess.run` and
+  `subprocess.Popen`, and asserts that none of them is ever argv[0] of any call, that no
+  `where`/`which` call is made, that the installer-root file is used when present, and
+  that the absent case still simulates. No PRIME is installed on this workstation, so the
+  behaviour of a real PRIME run is unmeasured and unchanged by this entry.
 - **`SECURITY.md`'s anyio risk acceptance (GHSA-g36m-r6gw-cj73) records a weekly
   re-review, made on 2026-11-29 (UTC), one day after the first date the entry set.**
   anyio still has no release after 4.16.0, and none carries the fix; the advisory is
