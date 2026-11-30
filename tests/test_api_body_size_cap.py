@@ -8,7 +8,7 @@ Content-Length, and answered 422 with that value echoed back, 64.0 MiB long.
 
 PeptideInput bounds what the model reads, not the body: unknown keys are ignored,
 whitespace is free and a key may repeat. The longest body that carries only the two
-fields is 253 bytes (every character escaped), so the 16 KiB cap refuses nothing a
+fields is 229 bytes (every character escaped), so the 16 KiB cap refuses nothing a
 valid request needs. BodySizeLimitMiddleware refuses a declared Content-Length over
 the cap before reading anything, counts the body otherwise, and calls the app only
 with a complete body within the cap, so a 413 can never follow a response the app
@@ -29,6 +29,7 @@ from typing import Any
 
 import pytest
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from pydantic import ValidationError
 
 import api.main as api_main
 
@@ -148,9 +149,9 @@ def test_the_cap_runs_inside_the_host_check_with_the_module_constant() -> None:
     ]
 
 
-def test_the_cap_is_far_above_the_longest_body_the_model_can_validate() -> None:
-    """The derivation next to the constant: every character of both keys and both
-    values written as a JSON escape, allele digits outside the BMP as surrogate pairs."""
+def _escaped_two_field_body(sequence: str, allele: str) -> bytes:
+    """Both keys and both values with every character written as a JSON escape, a
+    character outside the BMP as a surrogate pair."""
 
     def escaped(text: str) -> str:
         out = []
@@ -163,16 +164,32 @@ def test_the_cap_is_far_above_the_longest_body_the_model_can_validate() -> None:
                 out.append("\\u%04x" % cp)
         return '"' + "".join(out) + '"'
 
-    digit = chr(0x1D7CE)
-    allele = "HLA-A*" + digit * 2 + ":" + digit * 2
-    fields = [("sequence", "GILGFVFTLAA"), ("allele", allele)]
-    longest = ("{" + ",".join(escaped(k) + ":" + escaped(v) for k, v in fields) + "}").encode(
-        "ascii"
-    )
+    fields = [("sequence", sequence), ("allele", allele)]
+    return ("{" + ",".join(escaped(k) + ":" + escaped(v) for k, v in fields) + "}").encode("ascii")
+
+
+def test_the_cap_is_far_above_the_longest_body_the_model_can_validate() -> None:
+    """The derivation next to the constant. Both keys and both values PeptideInput
+    accepts are ASCII, so each character is at most a six-byte JSON escape, and the
+    longest such body holds an 11-residue peptide and an allele, every character
+    escaped.
+
+    It was 253 bytes while the allele pattern's digit class admitted digits outside
+    the BMP, each a twelve-byte surrogate pair; that body must now be refused, so the
+    figure here and the pattern in tests/test_api_allele_ascii_digits.py cannot drift
+    apart unnoticed."""
+    longest = _escaped_two_field_body("GILGFVFTLAA", "HLA-A*02:01")
     api_main.PeptideInput.model_validate(json.loads(longest))
-    assert len(longest) == 253
+    assert len(longest) == 229
     assert len(README_BODY) == 47
     assert CAP > 64 * len(longest)
+
+    digit = chr(0x1D7CE)
+    old_longest = _escaped_two_field_body("GILGFVFTLAA", "HLA-A*" + digit * 2 + ":" + digit * 2)
+    assert len(old_longest) == 253
+    with pytest.raises(ValidationError) as excinfo:
+        api_main.PeptideInput.model_validate(json.loads(old_longest))
+    assert [err["loc"] for err in excinfo.value.errors()] == [("allele",)]
 
 
 # --- through the app ---------------------------------------------------------------

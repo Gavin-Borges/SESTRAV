@@ -49,7 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   with that value echoed in a 64.0 MiB response, while the server process's peak working
   set rose from 61.7 MiB to 318.1 MiB. `PeptideInput` bounds what the model reads, not the
   body: unknown keys are ignored, whitespace is free and a key may repeat. The longest body
-  that carries only the two fields is 253 bytes, with every character written as a JSON
+  that carries only the two fields is 229 bytes, with every character written as a JSON
   escape, and the README example is 47; the cap is more than 64 times the former. A new
   pure-ASGI `BodySizeLimitMiddleware` answers 413 to a `Content-Length` over the cap before
   reading any body and 400 to one that is repeated or not all digits; otherwise it counts
@@ -113,6 +113,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   advisory's frame pattern is not reachable from a page, by inference from the browser's
   WebSocket API and not measured, and the acceptance, its expiry and its re-review
   triggers do not change. The FastAPI service is not changed here.
+- **The scoring API's allele check admits ASCII digits only.** `api/main.py` validated the
+  `/score` allele against `^HLA-[AB]\*\d{2}:\d{2}$`, and pydantic's pattern check and
+  Python's `re` both read `\d` as any Unicode decimal digit. Measured from the previous tree
+  under Python 3.11.15 with pydantic 2.13.4, and under Python 3.13.15 with the versions
+  `requirements.txt` pins (fastapi 0.163.2, pydantic 2.14.4, mhcflurry 2.2.1): an allele
+  written with Arabic-Indic, extended Arabic-Indic, Devanagari, fullwidth or mathematical
+  bold digits, all of them or one among ASCII digits, passed validation, `POST /score`
+  answered 200 and the response echoed the string as sent. Nothing on the way converted it
+  to ASCII: mhcgnomes and mhcflurry kept its digits, and mhcflurry's presentation predictor
+  raised for it, so `binding_score` came back null, as it does for an ASCII allele the
+  predictor has no sequence for. The pattern now reads `[0-9]` where it read `\d`, so such
+  an allele is answered 422 before anything is scored; canonical alleles such as
+  `HLA-A*02:01` still pass. `tests/test_api_allele_ascii_digits.py` checks digits from those
+  five blocks, in both shapes, against pydantic, against `re.fullmatch` and through the
+  app, and pins the pattern string: putting `\d` back fails 41 of its 84 tests, and adding
+  U+0660 to U+0669 to the class fails 9. The change also shortens the longest two-field
+  body in the request-body cap entry above from 253 bytes to 229: the old figure counted
+  each allele digit as a twelve-byte surrogate-pair escape of a digit outside the BMP,
+  which only `\d` admitted, where an ASCII digit's escape is six bytes. The cap is still
+  more than 64 times the longest body, and `tests/test_api_body_size_cap.py` now builds the
+  229-byte body, checks it validates, and checks that the 253-byte one is refused.
 - **A bare `streamlit run app/demo.py` binds loopback from any working directory, and
   `docs/threat_model.md` no longer says that it always did.** With `server.address` unset,
   streamlit 1.66.1, the demo lock's pin, binds the dual-stack wildcard `::`, or `0.0.0.0`

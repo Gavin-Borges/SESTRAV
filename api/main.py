@@ -117,7 +117,10 @@ except PackageNotFoundError:  # pragma: no cover - only when run from an uninsta
 # ---------------------------------------------------------------------------
 
 _IUPAC_PATTERN = r"^[ACDEFGHIKLMNPQRSTVWY]{8,11}$"
-_ALLELE_PATTERN = r"^HLA-[AB]\*\d{2}:\d{2}$"
+# [0-9], never \d: pydantic's pattern check and Python's re both read \d as any
+# Unicode decimal digit, so an allele spelled with Arabic-Indic or fullwidth
+# digits validated, reached MHCflurry unchanged and was echoed in the response.
+_ALLELE_PATTERN = r"^HLA-[AB]\*[0-9]{2}:[0-9]{2}$"
 
 
 class PeptideInput(BaseModel):
@@ -480,10 +483,9 @@ async def lifespan(app: FastAPI):
 #
 # PeptideInput bounds what the model reads, not the body: unknown keys are
 # ignored, whitespace is free and a key may repeat. The longest body carrying
-# only the two fields is 253 bytes, every character of both keys and values
-# written as a JSON escape (a surrogate pair for an allele digit outside the
-# BMP, which the allele pattern's \d admits); the README example is 47 bytes.
-# 16 KiB is more than 64 times those 253 bytes. No setting widens it.
+# only the two fields is 229 bytes, every character of both keys and values
+# written as a JSON escape; the README example is 47 bytes. 16 KiB is more
+# than 64 times those 229 bytes. No setting widens it.
 _MAX_REQUEST_BODY_BYTES = 16 * 1024
 
 # ASGI types as starlette.types spells them, written out because starlette is
