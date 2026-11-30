@@ -17,6 +17,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **Pull-request diffs now show the three JSON files that hold a gate's pinned content,
+  which `.gitattributes` had collapsed along with every other JSON file.** Its
+  `*.json linguist-generated=true` marks every JSON file generated, and GitHub hides a
+  generated file's diff by default (GitHub Docs, "Customizing how changed files appear on
+  GitHub"). So a change to `docs/line_citations.json`, `docs/qualifier_bindings.json` or
+  `data/immunogenicity_dataset_v5_provenance.json`, which
+  `scripts/check_doc_line_citations.py`, `scripts/check_qualifier_bindings.py` and
+  `tools/check_dataset_provenance.py` read, was collapsed exactly where a weakening of
+  those gates would be reviewed. Three lines at the end of `.gitattributes` unmark those
+  files with `-linguist-generated`, the form that page gives, and `git check-attr` now
+  reports them `unset`. `docs/sbom.json`, rewritten whenever a lock is regenerated, stays
+  collapsed. A new test, `tests/test_gate_json_files_show_in_pr_diffs.py`, checks all
+  four with `git check-attr` and checks that the files exist; it fails on the old
+  `.gitattributes`.
 - **`SECURITY.md`'s anyio risk acceptance (GHSA-g36m-r6gw-cj73) records a weekly
   re-review, made on 2026-11-29 (UTC), one day after the first date the entry set.**
   anyio still has no release after 4.16.0, and none carries the fix; the advisory is
