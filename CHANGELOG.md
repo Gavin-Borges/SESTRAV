@@ -29,9 +29,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `urllib3-1.26.19`), is above it; or when it has a non-zero epoch. Such a version counts
   on any release line, since it shows the range is incomplete below its lower bound, so
   against `>= 2.0.0, < 2.2.2` patched `2.2.2, 1.26.19` the pin 1.25.11 is UNDETERMINED too.
-  A patched version at or
-  below a range's lower bound no longer resolves a pin, so against patched `1.9` the pin
-  2.5 is now IN_RANGE for `>= 2.0` and UNDETERMINED for `= 2.0`. Beside an IN_RANGE row,
+  That does not apply where the readable patched versions at or below the lower bound
+  resolve the pin on its own release line, read as the entry below reads a list of several:
+  against `>= 1.8.0, < 1.8.2` patched `1.8.2, 1.7.4, 1.6.2` the pin 1.6.3 is FIXED, since
+  1.6.2 is the fix on its line, while 1.6.1, below it, is UNDETERMINED. A version written
+  inside a clause the watch cannot otherwise read has no such exception. A patched version
+  at or below a range's lower bound no longer resolves a pin, so against patched `1.9` the
+  pin 2.5 is now IN_RANGE for `>= 2.0` and UNDETERMINED for `= 2.0`. Beside an IN_RANGE row,
   another entry's unread or unresolved row for the same advisory and pin is now reported
   too, so accepting the advisory cannot hide it; the two patched-version doubts about a
   pin outside an entry's range are not, since the IN_RANGE entry answers them. Locks are
