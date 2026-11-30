@@ -17,6 +17,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **The guard against untargeted bandit suppressions now also refuses three forms that
+  name a test but that bandit reads as a blanket: `# nosecurity`, an id bandit does not
+  know such as `# nosec B999`, and a comma-joined run such as `# nosec B602,B999`.**
+  Bandit finds a suppression with a regex that has no word boundary after `nosec`, drops
+  any id it does not know with only a logged warning, and keeps only the last id of a
+  comma-joined run, so each of the three resolves to the empty set, which bandit reads as
+  "skip every test on this line" (measured 2026-11-30 (UTC) with bandit 1.9.4's own
+  parser). `tests/test_no_untargeted_nosec.py` accepted all three. It now reads each
+  comment with bandit's two regexes, copied verbatim from bandit 1.9.4, against a frozen
+  copy of bandit 1.9.4's 76 test ids, and accepts a comment only when it names at least
+  one id and bandit reads every id it names, so `# nosec B602,B603`, which suppresses
+  B603 alone, is refused too. Where bandit 1.9.4 is installed, the test also compares the
+  copied regexes and the frozen ids with bandit's own, checks each planted form against
+  bandit's parser, and runs that parser on every scanned suppression, which also catches
+  a word after the ids that bandit takes for a test name (`exec_used` adds B102). Those
+  comparisons skip without bandit, as in CI's test job, which does not install it. A
+  check that never skips requires the frozen version to equal the bandit pin in
+  `environments/requirements-security.txt`, so a bandit bump fails the suite until the
+  ids are regenerated, with the command in the failure message. All 44 suppressions in
+  the scanned tree pass unchanged.
 - **`SECURITY.md`'s anyio risk acceptance (GHSA-g36m-r6gw-cj73) records a weekly
   re-review, made on 2026-11-29 (UTC), one day after the first date the entry set.**
   anyio still has no release after 4.16.0, and none carries the fix; the advisory is
