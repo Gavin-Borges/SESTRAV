@@ -34,10 +34,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the same line written as UTF-16LE gave 0. The new test,
   `tests/test_tracked_text_is_not_wide_encoded.py`, reads every blob in the index, `data/`
   and `results/` included, and flags a blob that starts with a UTF-16 or UTF-32 byte-order
-  mark, or holds a NUL byte, and decodes strictly in one of those encodings to text. A
-  binary such as the tracked PNG images, which also hold NUL bytes, decodes to no such
-  text and passes. On the tree before this change the test flagged `docs/pipeline/dag.svg`
-  alone. The `pii_scan.yml` path scan itself is unchanged.
+  mark, or holds a NUL byte, and decodes strictly in one of those encodings to text. The
+  decode first drops a trailing partial code unit, so wide text whose byte count is not
+  a whole number of code units is flagged too: a UTF-16LE or UTF-32LE body with one byte
+  appended read as clean before that. A blob also counts as wide text when, over at
+  least 16 code units, at least 95% of the bytes at the offset an ASCII character takes
+  in each unit are printable ASCII, a tab, a line break, a vertical tab, a form feed or
+  an escape, and at least 95% of the rest are NUL, which catches UTF-16 text holding
+  U+0000, whose strict decoding the control-character rule rejects. A binary such as the
+  tracked PNG images, which also hold NUL bytes, decodes to no such text, does not carry
+  that byte pattern, and passes. On the tree before this change the test flagged
+  `docs/pipeline/dag.svg` alone, and after it the test flags nothing. Its binary controls
+  now include a four-byte blob that decodes strictly only in UTF-16BE, so the
+  control-character rule is what rejects it, and a test fails if that rule stops being
+  what decides it; the only binary control before was a 67-byte PNG, whose odd byte
+  count failed every strict decode before that rule was reached. The `pii_scan.yml` path
+  scan itself is unchanged.
 - **`SECURITY.md`'s anyio risk acceptance (GHSA-g36m-r6gw-cj73) records a weekly
   re-review, made on 2026-11-29 (UTC), one day after the first date the entry set.**
   anyio still has no release after 4.16.0, and none carries the fix; the advisory is
