@@ -108,7 +108,10 @@ ACCEPTED = (
     "# nosec B603 B607",
     "# nosec B602, B603",
     "# noqa: S301  # nosec B301",
-    "# nosec B603  # nosemgrep",
+    # The live form in scripts/run_predig_batched.py. Built from two fragments: written whole,
+    # the literal would itself suppress semgrep on this line, because semgrep honours the
+    # directive after a space even inside a string, and the live-suppression test fails.
+    "# nosec B603  # " + "nosemgrep",
     "# nosec B614 - own precomputed matrix; weights_only=True enforced",
 )
 
