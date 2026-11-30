@@ -22,20 +22,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   The wrapper previously searched the current directory, `./`, `../PRIME2.1/` and
   `~/PRIME2.1/`, then asked `where`/`which PRIME` for the first PRIME on PATH, and
   executed whatever that found; it is reached from a plain `snakemake` run through
-  `standardize_outputs.smk`, so a file named PRIME placed in the working directory, its
-  parent, the home directory, or any PATH entry ahead of the real tool was executed in
-  its place. Measured against an export of the previous tree, with a placeholder file in
+  `standardize_outputs.smk`, so a file placed at `../PRIME2.1/PRIME` or
+  `~/PRIME2.1/PRIME`, a `PRIME.exe` in the working directory on Windows (whose search for
+  a bare name includes the working directory unless `NoDefaultCurrentDirectoryInExePath`
+  is set), or a PRIME on any PATH entry ahead of the real tool could be executed in its
+  place. A plain `PRIME` in the working directory was not itself run: on Linux a bare
+  name is looked up on PATH only, and on Windows the extensionless file is not run by its
+  bare name. Measured against an export of the previous tree, with a placeholder file in
   the working directory: the wrapper passed the bare relative name `PRIME` as argv[0],
   leaving the choice of file to the operating system's own search. The one location now
   accepted is `SESTRAV_TOOL_ROOT`, defaulting to `~/tools/sestrav_external`, plus
   `PRIME2.1/PRIME`, which is what `scripts/install_prime_wsl.sh` and
   `scripts/install_prime_wsl.py` write and the same path the WSL route already probed and
   exec'd; a `.exe` of that one file is still accepted, as before, and no installer in this
-  repository produces one. None of the five removed locations is written by either
-  installer, and the PATH lookup could not have found an installer-placed PRIME anyway,
-  because the installer appends its PATH line after the early return in Ubuntu's
-  non-interactive `~/.bashrc`. The simulation fallback when PRIME is absent is unchanged,
-  including its exit status and its `simulated=1` rows.
+  repository produces one. Under the installers' default root, none of the four removed
+  directory locations is one they write. The removed PATH lookup did serve one install,
+  which this change gives up. On Windows, `where` could not have found a PRIME installed
+  inside WSL, because the installers' only lasting PATH change is a line appended to
+  `~/.bashrc` inside WSL and neither touches the Windows PATH. But `which` ran on Linux
+  and inside WSL, where a pipeline started from an interactive shell inherits that
+  line's PATH: Ubuntu's stock `~/.bashrc` returns before it only for a non-interactive
+  shell. So a Linux or WSL user who installed under a non-default `SESTRAV_TOOL_ROOT`,
+  and runs the pipeline from an interactive shell without exporting that variable, used
+  to get real PRIME through `which` and now gets simulated scores (`simulated=1`, exit
+  0). Neither installer records the variable anywhere, so such an install has to export
+  `SESTRAV_TOOL_ROOT` at run time. The simulation fallback when PRIME is absent is
+  unchanged, including its exit status and its `simulated=1` rows.
   `tests/test_run_prime_wrapper_resolution.py` plants placeholder files named PRIME in
   all five retired locations under `tmp_path`, stubs `subprocess.run` and
   `subprocess.Popen`, and asserts that none of them is ever argv[0] of any call, that no

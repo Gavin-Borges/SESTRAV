@@ -3,9 +3,11 @@
 Until 2026-11-30 the wrapper searched, in order, the CURRENT DIRECTORY, `./`,
 `../PRIME2.1/` and `~/PRIME2.1/`, and then asked `where`/`which PRIME` for the first
 PRIME on PATH, and executed whatever that found. It is reached from a plain `snakemake`
-run through standardize_outputs.smk, so a file named PRIME dropped into the working
-directory, its parent, the home directory, or any PATH entry ahead of the real tool was
-executed in its place. Note what the first candidate actually produced: `PRIME`, a BARE
+run through standardize_outputs.smk, so a file planted at `../PRIME2.1/PRIME` or
+`~/PRIME2.1/PRIME`, a `PRIME.exe` in the working directory on Windows, or a PRIME on any
+PATH entry ahead of the real tool could be executed in its place (the wrapper's own
+comment says which working-directory files the operating system did and did not run).
+Note what the first candidate actually produced: `PRIME`, a BARE
 RELATIVE NAME, measured as argv[0] against an export of that tree with a placeholder file
 in the working directory. The wrapper handed the choice of file to the operating system's
 own search, which is why the assertions below resolve argv[0] against the current
@@ -338,7 +340,7 @@ def test_an_unset_tool_root_falls_back_to_the_installers_default(
 def test_an_empty_tool_root_falls_back_the_way_the_shell_does(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The installers use `${SESTRAV_TOOL_ROOT:-...}`, which also replaces an empty value."""
+    """install_prime_wsl.sh uses `${SESTRAV_TOOL_ROOT:-...}`, which replaces an empty value."""
     home = tmp_path / "home"
     monkeypatch.setenv("SESTRAV_TOOL_ROOT", "")
     monkeypatch.setenv("HOME", str(home))

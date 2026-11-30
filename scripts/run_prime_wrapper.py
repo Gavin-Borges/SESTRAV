@@ -57,18 +57,34 @@ ALLELES_RE = re.compile(r"\A[A-Za-z0-9*:_-]+(?:,[A-Za-z0-9*:_-]+)*\Z")
 # `INSTALL_DIR="${SESTRAV_TOOL_ROOT:-$HOME/tools/sestrav_external}"`, extracts the
 # archive to `PRIME2.1` and writes `PRIME2.1/PRIME`, and scripts/install_prime_wsl.py
 # reads the same variable with the same default and renames the archive root to
-# `PRIME2.1`. `os.environ.get(...) or` reproduces the shell's `:-`, which also falls
-# back when the variable is set but empty.
+# `PRIME2.1`. `os.environ.get(...) or` reproduces the .sh's `:-`, which also falls
+# back when the variable is set but empty. The .py does not: its
+# `os.environ.get(name, default)` turns a set but empty value into the current
+# directory, so the two installers agree on the default only.
 #
 # Until 2026-11-30 this wrapper instead searched, in order, the CURRENT DIRECTORY, `./`,
 # `../PRIME2.1/` and `~/PRIME2.1/`, and then asked `where`/`which PRIME` for the first
 # PRIME on PATH, and ran whatever that found. The wrapper is reached from a plain
-# `snakemake` run through standardize_outputs.smk, so a file named PRIME dropped into
-# the working directory, its parent, the home directory, or any PATH entry ahead of the
-# real tool was executed in its place. None of those five locations is written by either
-# installer, so removing them costs no supported install layout; the PATH lookup could
-# not have found an installer-placed PRIME in any case, for the ~/.bashrc reason
-# recorded in the PRIME_WSL_BIN note above.
+# `snakemake` run through standardize_outputs.smk, so a file planted at
+# `../PRIME2.1/PRIME` or `~/PRIME2.1/PRIME`, a `PRIME.exe` in the working directory on
+# Windows (whose search for a bare name includes the working directory unless
+# NoDefaultCurrentDirectoryInExePath is set), or a PRIME on any PATH entry ahead of the
+# real tool could be executed in its place. A plain `PRIME` in the working directory
+# was not itself run: on Linux a bare name is looked up on PATH only, and on Windows
+# the extensionless file is not run by its bare name.
+#
+# Under the installers' default root, none of the four removed directory locations is
+# one they write. The PATH lookup is different, and dropping it has a cost. On Windows,
+# `where` could not have found a PRIME installed inside WSL: the installers' only
+# lasting PATH change is a line appended to `~/.bashrc` inside WSL, and neither touches
+# the Windows PATH. But `which` ran on Linux and inside WSL, where a pipeline started
+# from an INTERACTIVE shell inherits that line's PATH, because the early return in the
+# PRIME_WSL_BIN note above fires only for a non-interactive shell. So a Linux or WSL
+# user who installed under a non-default SESTRAV_TOOL_ROOT, and runs the pipeline from
+# an interactive shell without exporting that variable, used to get real PRIME through
+# `which` and now gets simulated scores (simulated=1, exit 0). Neither installer
+# records the variable anywhere, so such an install has to export SESTRAV_TOOL_ROOT at
+# run time.
 #
 # The `.exe` spelling is kept, but only at this one root. Neither installer produces one
 # (`PRIME2.1/PRIME` is upstream's bash wrapper, and install_prime_wsl.sh asserts its
@@ -127,8 +143,8 @@ def main():
 
     # Check whether PRIME is available, at the installer's root ONLY. No relative
     # path, no home-directory guess and no PATH lookup: see the prime_native_candidates
-    # note above for the five locations this used to accept and why none of them
-    # can hold an installer-placed PRIME.
+    # note above for the five locations this used to accept, and for the one install
+    # the PATH lookup did serve (a non-default root not exported at run time).
     prime_bin = PRIME_BIN_NAME
     prime_found = False
     for candidate in prime_native_candidates():
