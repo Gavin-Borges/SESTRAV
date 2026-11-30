@@ -17,6 +17,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **A new test fails if a tracked file would reconfigure bandit, pytest or ruff from
+  outside the repository root, or would put code where the blocking scanners do not
+  look.** bandit loads a `.bandit` it finds anywhere under its target, pytest takes its
+  configuration from the first of seven candidate files on the way up from `tests/`,
+  and ruff lints each file with its closest config, so a pull request could narrow the
+  Bandit job, the required test job or the lint by adding a file, without touching a
+  workflow. `tests/test_scanner_configs_are_root_only.py` fails if a `.bandit` is
+  tracked at any depth; if any of pytest's candidates (`pytest.toml`, `.pytest.toml`,
+  `pytest.ini`, `.pytest.ini`, `pyproject.toml`, `tox.ini`, `setup.cfg`) is tracked
+  other than the root `pytest.ini` and a section-free root file, or a root
+  `pyproject.toml`, `tox.ini` or `setup.cfg` carries a pytest section; if a
+  `conftest.py` is tracked off its two-entry allowlist, or an allowlisted one defines a
+  pytest hook; if a `ruff.toml`, a `.ruff.toml` or a nested `pyproject.toml` with a
+  `[tool.ruff]` table is tracked; if anything is tracked under `build/`, `.venv/` or
+  `.ci_test_venv/`, or code outside `tests/` imports `tests` or `build`; or if a tracked
+  `.py` file would not parse on Python 3.11, the version the Bandit job runs, which skips
+  such a file and still exits 0. On Python 3.12, 3.13 and 3.14, `ast.parse` with
+  `feature_version=(3, 11)` rejects PEP 695 syntax but accepts the PEP 701 f-strings and
+  the third level of format-spec nesting that 3.11 refuses, so the test adds a token
+  and syntax-tree check for those, which agreed with the 3.11 grammar on all 7,690
+  generated f-string sources it was compared against. The test runs inside pytest, so a
+  pytest configuration file added in the same change could deselect it; pinning the
+  workflows' own configuration is separate work.
 - **`SECURITY.md`'s anyio risk acceptance (GHSA-g36m-r6gw-cj73) records a weekly
   re-review, made on 2026-11-29 (UTC), one day after the first date the entry set.**
   anyio still has no release after 4.16.0, and none carries the fix; the advisory is
