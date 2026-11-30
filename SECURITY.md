@@ -649,7 +649,7 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     range, since #848 (`dda45bdb`, merged 2026-11-29T04:48:10Z), before the 30-day target,
     and on 2026-11-29 the dependency graph lists websockets 17.4. The 16.1.1 readings in
     this entry are as of 2026-11-28. The acceptance does not lapse with the lift: what it
-    now accepts is the sans-I/O path described under Mitigation, which 17.4 does not bound.
+    now accepts is the sans-I/O path described under Severity, which 17.4 does not bound.
   - **Severity:** Medium (per the advisory, CVSS 3.1 5.3,
     `AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L`). Reachable on the demo's path. The demo image
     runs `streamlit run app/demo.py`, and streamlit 1.66.1 serves it on uvicorn 0.54.0 with

@@ -58,11 +58,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   rises from 1.54.0 to 1.61.0; the demo lock already pins 1.66.1 and does not change.
   `tests/test_streamlit_config_binds_loopback.py` pins the list, with weakened copies
   (absent, empty, `"*"`, an extra name), and fails if the floor admits any release from
-  1.54.0 to 1.60.0. It also fails if that config sets a key that widens which pages may
-  open the WebSocket (`server.enableCORS`, `server.corsAllowedOrigins`,
-  `browser.serverAddress`, `server.scriptHealthCheckEnabled`, `global.developmentMode`),
-  or if `Dockerfile.demo` or `docker-compose.yml` sets one of them or the Host list as a
-  flag or an environment variable, in any of the three spellings above.
+  1.54.0 to 1.60.0. Streamlit reads `~/.streamlit/config.toml` and the working
+  directory's `.streamlit/config.toml` before the file beside the script, and they decide
+  every key that file leaves unset. Measured on loopback, launching
+  `streamlit run app/demo.py` from the root of a checkout of the previous tree: with a
+  working-directory file setting `server.enableCORS = false`, or a
+  `server.corsAllowedOrigins` entry or `browser.serverAddress` naming another site, or
+  with a `~/.streamlit/` file setting `server.enableCORS = false`, a handshake with a
+  `localhost` `Host` and that site's `Origin` got 101. So `app/.streamlit/config.toml`
+  also sets `server.enableCORS = true` (false admits a WebSocket from any origin),
+  `server.corsAllowedOrigins = []` (each entry's hostname is admitted) and
+  `browser.serverAddress = "127.0.0.1"` (once set, its hostname is admitted too), per
+  streamlit 1.66.1's `is_url_from_allowed_origins`; with them each of those four
+  handshakes got 403, a same-origin one still got 101, and the URL a bare launch prints
+  stayed the `127.0.0.1` one. It also sets `server.scriptHealthCheckEnabled = false`,
+  since true adds an HTTP route that runs the script, and
+  `global.developmentMode = false`: true does not change which origins may open the
+  WebSocket, but makes the HTTP routes that set a CORS header send
+  `Access-Control-Allow-Origin: *` and the WebSocket handler stop the runtime on a
+  `debug_shutdown_runtime` message. The test fails if any of those five moves, if any
+  other tracked file sits in a `.streamlit/` folder, or if a tracked file other than
+  `CHANGELOG.md`, `SECURITY.md` and `docs/threat_model.md` sets the Host list or one of
+  the five as a flag or an environment variable, in any of the three spellings above, or
+  names an env file (`env_file:`, `--env-file`). It reads every tracked file, so a compose
+  override file, a `compose.yaml`, a script the image's CMD calls or a Makefile target is
+  covered; a flag assembled from pieces at run time is not. In the image,
+  `browser.serverAddress` makes streamlit print that one URL in place of its `Local URL`
+  and `Network URL` lines, and its `External URL` line when it finds one (read from
+  streamlit's `_print_url`; no image was built).
   `docs/threat_model.md` gains a dated paragraph and a T8 row, and
   its section 3 names a web page the local user's browser loads as untrusted.
   `SECURITY.md`'s websockets risk acceptance (GHSA-6m5v-9gmr-5665) gains a dated note: the

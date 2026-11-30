@@ -10,12 +10,14 @@
 # Command-line flags and STREAMLIT_* environment variables override it.
 # Dockerfile.demo copies app/, so the demo image carries this file, but its CMD
 # flags set server.address, server.headless and browser.gatherUsageStats, which
-# outrank it; of the values below only client.showErrorDetails and
-# server.allowedHosts change its behaviour there.
-# tests/test_streamlit_config_binds_loopback.py pins the five values below, and
-# fails if this file, Dockerfile.demo or docker-compose.yml sets the Host list
-# below or any setting that test names as widening which pages may open the
-# WebSocket.
+# outrank it; of the values below, client.showErrorDetails and
+# server.allowedHosts change its behaviour there, and browser.serverAddress the
+# URL it prints at start-up (streamlit/web/bootstrap.py, _print_url).
+# tests/test_streamlit_config_binds_loopback.py pins every value below. It also
+# fails if any other tracked file sits in a .streamlit/ folder, or if a tracked
+# file outside the documents it lists sets the Host list or one of the pinned
+# settings it names as a flag or a STREAMLIT_* environment variable, or names an
+# env file.
 
 [server]
 address = "127.0.0.1"
@@ -40,6 +42,18 @@ address = "127.0.0.1"
 # variable STREAMLIT_SERVER_ALLOWED_HOSTS (space-separated) or
 # STREAMLIT_RUN_SERVER_ALLOWEDHOSTS, replaces this list.
 allowedHosts = ["localhost", "127.0.0.1"]
+# The next three repeat streamlit 1.66.1's defaults. A value in
+# ~/.streamlit/config.toml or in the working directory's .streamlit/ applies to
+# every key this file leaves unset, and this file's values win over both, so
+# each is set here. enableCORS = false lets a page from any origin open the
+# WebSocket, and each corsAllowedOrigins entry's hostname is admitted
+# (streamlit/web/server/server_util.py, is_url_from_allowed_origins).
+enableCORS = true
+corsAllowedOrigins = []
+# true adds an HTTP route, /_stcore/script-health-check, that runs the script
+# in a session of its own; streamlit applies server.allowedHosts to the
+# WebSocket only, so that route checks no Host.
+scriptHealthCheckEnabled = false
 # false: skip the terminal prompt for an email address that streamlit shows
 # when server.headless is false (its default except on a Linux or BSD host with
 # no display) and ~/.streamlit/credentials.toml does not exist. An address
@@ -53,4 +67,19 @@ showEmailPrompt = false
 showErrorDetails = "none"
 
 [browser]
+# Once set, from any config file, flag or variable, this hostname is admitted
+# as a WebSocket origin too (is_url_from_allowed_origins). 127.0.0.1 already
+# is, and setting it here keeps a lower config file from naming another host.
+serverAddress = "127.0.0.1"
 gatherUsageStats = false
+
+[global]
+# Off by default when streamlit is installed under site-packages
+# (streamlit/config.py, _global_development_mode). On, it does not change which
+# origins may open the WebSocket, but the HTTP routes that set a CORS header
+# send "Access-Control-Allow-Origin: *" (server_util.py,
+# allow_all_cross_origin_requests) and the WebSocket handler acts on a
+# debug_shutdown_runtime message by stopping the runtime
+# (streamlit/web/server/starlette/starlette_websocket.py). Set here so a lower
+# config file cannot turn it on.
+developmentMode = false
