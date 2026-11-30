@@ -2,8 +2,9 @@
 
 The probe `subprocess.run(["wsl", "-e", "bash", "-c", PRIME_WSL_PROBE], ...)` carried no
 `timeout=`, so on a machine where WSL is installed but unresponsive it blocked forever.
-On this workstation `wsl.exe -e true` does not return, and a pre-push run of the full
-test suite was recorded blocking for 22 minutes on this call.
+When this change was built, on 2026-11-30, `wsl.exe -e true` was observed not to return
+on the workstation it was built on, and a pre-push run of the full test suite was
+recorded blocking for 22 minutes on this call.
 
 A timeout further out does not substitute for one here. Measured on this workstation with
 no `wsl` involved: a parent calling `subprocess.run(..., capture_output=True, timeout=2)`
@@ -13,7 +14,10 @@ an outer timeout bounds the process it names, not the descendants holding its pi
 
 Every test here stubs `subprocess.run` before `main()` is called. `wsl` is never
 invoked in any form, no real PRIME is run, and no planted file is executed: what is
-checked is the kwargs the wrapper passes and the branch it then takes.
+checked is the kwargs the wrapper passes and the branch it then takes. The one
+exception is `test_a_real_probe_that_hangs_returns_near_the_bound`, whose stub hands the
+probe's own kwargs to the real `subprocess.run` with a stand-in Python script, written
+to tmp_path, in place of the `wsl` argv.
 """
 
 import subprocess
@@ -142,6 +146,109 @@ def test_the_timeout_constant_is_bounded_and_not_generous() -> None:
     value = run_prime_wrapper.PRIME_WSL_PROBE_TIMEOUT_SECONDS
     assert isinstance(value, (int, float)), repr(value)
     assert 0 < value <= 180, value
+
+
+# --------------------------------------------------------------------------------------
+# What the bound waits for
+# --------------------------------------------------------------------------------------
+
+
+def test_the_probe_discards_its_output_rather_than_capturing_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A captured pipe lets any process holding it outlast the bound on Windows.
+
+    `subprocess.run`'s timeout path on Windows kills the child and then calls
+    `communicate()` with no timeout, which waits for end-of-file on every captured pipe.
+    The probe reads only the return code, so both streams go to DEVNULL. Checked on the
+    kwargs, so it holds on every platform; the real-process test below shows the wait.
+    """
+    fake_run, calls = _probe_recorder(raise_timeout=False)
+    _drive_main(tmp_path, monkeypatch, fake_run)
+
+    _, kwargs = _probe_calls(calls)[0]
+    assert kwargs.get("stdout") == subprocess.DEVNULL, kwargs
+    assert kwargs.get("stderr") == subprocess.DEVNULL, kwargs
+    assert not kwargs.get("capture_output"), kwargs
+    for stream in ("stdin", "stdout", "stderr"):
+        assert kwargs.get(stream) != subprocess.PIPE, (stream, kwargs)
+
+
+# The stand-in that replaces `wsl`: it starts a grandchild that inherits its stdout and
+# stderr and sleeps for a BOUNDED time, then hangs until it is killed. The grandchild is
+# the process that would hold a captured pipe open after the kill.
+WSL_STAND_IN = """\
+import subprocess
+import sys
+import time
+
+subprocess.Popen(
+    [sys.executable, "-c", "import time; time.sleep({grandchild_seconds})"],
+    stdout=1,
+    stderr=2,
+)
+time.sleep({hang_seconds})
+"""
+GRANDCHILD_SECONDS = 10
+STAND_IN_HANG_SECONDS = 30
+# Patched in place of the 20-second bound, so the test is quick.
+PATCHED_PROBE_TIMEOUT_SECONDS = 2
+# Room for interpreter start-up and the simulation fallback, and still well short of
+# the grandchild's lifetime, so a wait on the grandchild cannot pass.
+REAL_PROBE_MARGIN_SECONDS = 4.0
+
+
+def test_a_real_probe_that_hangs_returns_near_the_bound(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A real child that hangs, with a grandchild holding its output, stays bounded.
+
+    The stub hands the wrapper's own probe kwargs to the real `subprocess.run`, with
+    `[sys.executable, <stand-in>]` in place of the `wsl` argv, so the timeout, the kill
+    and the wait after it are the standard library's own. `kill()` terminates the
+    stand-in only; the grandchild survives it and exits on its own.
+
+    This DISCRIMINATES ON WINDOWS ONLY. There, a captured pipe makes `run` wait after
+    the kill until the grandchild exits, about GRANDCHILD_SECONDS, and the test fails.
+    On POSIX, CPython's timeout path raises at the deadline and then waits for the
+    killed child alone, not for its pipes, so the test passes with or without a
+    captured pipe and proves only that the bound holds there.
+    """
+    stand_in = tmp_path / "wsl_stand_in.py"
+    stand_in.write_text(
+        WSL_STAND_IN.format(
+            grandchild_seconds=GRANDCHILD_SECONDS, hang_seconds=STAND_IN_HANG_SECONDS
+        ),
+        encoding="utf-8",
+    )
+    # Taken before _drive_main patches subprocess.run, so this is the real function.
+    real_run = subprocess.run
+    calls: list[tuple[list[str], dict]] = []
+
+    def swap_the_probe_for_the_stand_in(argv, *args, **kwargs):
+        calls.append(([str(part) for part in argv], dict(kwargs)))
+        if argv[0] in ("where", "which"):
+            # No native PRIME on PATH; this leg exists only on a tree that still has it.
+            raise subprocess.CalledProcessError(1, argv)
+        if list(argv)[:1] == ["wsl"]:
+            assert argv[4] == run_prime_wrapper.PRIME_WSL_PROBE, argv
+            return real_run([sys.executable, str(stand_in)], *args, **kwargs)
+        raise AssertionError(f"nothing may run after a probe that timed out: {argv!r}")
+
+    monkeypatch.setattr(
+        run_prime_wrapper, "PRIME_WSL_PROBE_TIMEOUT_SECONDS", PATCHED_PROBE_TIMEOUT_SECONDS
+    )
+    output, elapsed = _drive_main(tmp_path, monkeypatch, swap_the_probe_for_the_stand_in)
+
+    assert len(_probe_calls(calls)) == 1, calls
+    # Positive control: the probe really timed out, rather than the stand-in failing fast.
+    err = capsys.readouterr().err
+    assert "did not answer within" in err, err
+    assert elapsed < PATCHED_PROBE_TIMEOUT_SECONDS + REAL_PROBE_MARGIN_SECONDS, (
+        f"main() took {elapsed:.1f}s against a {PATCHED_PROBE_TIMEOUT_SECONDS}s bound"
+    )
+    assert output.is_file(), "the simulation fallback must still produce its output"
+    assert "simulated" in output.read_text(encoding="utf-8").splitlines()[0]
 
 
 # --------------------------------------------------------------------------------------
