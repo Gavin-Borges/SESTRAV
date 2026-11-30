@@ -221,7 +221,7 @@ WIDENING_KEYS = (
 DOCUMENTS_NAMING_THE_SETTINGS = {
     "CHANGELOG.md": "the entries for the changes that pinned them",
     "SECURITY.md": "the websockets risk acceptance's notes on the demo",
-    "docs/threat_model.md": "section 1's note on DNS rebinding and the T8 row",
+    "docs/threat_model.md": "section 1's note on DNS rebinding and the T7 and T8 rows",
 }
 _OVERRIDE_TOKENS = (
     ("serverallowedhosts",)

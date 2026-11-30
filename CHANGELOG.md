@@ -86,8 +86,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `browser.serverAddress` makes streamlit print that one URL in place of its `Local URL`
   and `Network URL` lines, and its `External URL` line when it finds one (read from
   streamlit's `_print_url`; no image was built).
-  `docs/threat_model.md` gains a dated paragraph and a T8 row, and
-  its section 3 names a web page the local user's browser loads as untrusted.
+  `docs/threat_model.md` gains a dated paragraph and a T8 row, its T7 row adds the Host
+  list and those five to the values it names beside the address and says the test fails
+  if the address or any of those values moves, and its section 3 names a web page the
+  local user's browser loads as untrusted.
   `SECURITY.md`'s websockets risk acceptance (GHSA-6m5v-9gmr-5665) gains a dated note: the
   advisory's frame pattern is not reachable from a page, by inference from the browser's
   WebSocket API and not measured, and the acceptance, its expiry and its re-review
