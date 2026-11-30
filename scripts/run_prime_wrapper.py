@@ -64,7 +64,8 @@ PRIME_WSL_PROBE = f"test -x {PRIME_WSL_BIN}"
 # reads only the return code, so both streams go to `subprocess.DEVNULL`, and after the
 # bound `run` waits only for `wsl.exe` itself to exit. `kill()` terminates `wsl.exe`
 # alone, not a process tree: anything it started may outlive it, and the wrapper no
-# longer waits for any of it. Measured on this workstation, with a stand-in child in
+# longer waits for any of it. Measured on 2026-11-30 on the workstation this change
+# was built on, with a stand-in child in
 # place of `wsl` that leaves a 10-second grandchild holding its output and then hangs,
 # and the bound patched to 2 seconds: main() returned after 10.1 seconds with the output
 # captured, and after about 2.0 seconds with it discarded.

@@ -483,8 +483,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   Windows, `run`'s timeout path kills the child and then waits, with no limit, for
   end-of-file on every captured pipe. With nothing captured, the wait is the 20 seconds
   plus the time `wsl.exe` takes to exit once killed; the kill reaches `wsl.exe` only, not
-  anything it started, and the wrapper no longer waits for those. Measured on this
-  workstation with a stand-in child in place of `wsl` that leaves a 10-second grandchild
+  anything it started, and the wrapper no longer waits for those. Measured on
+  2026-11-30 on the workstation this change was built on, with a stand-in child in
+  place of `wsl` that leaves a 10-second grandchild
   holding its output and then hangs, and the bound patched to 2 seconds: `main()`
   returned after 10.1 seconds with the output captured and after about 2.0 seconds with
   it discarded.
