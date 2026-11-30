@@ -27,7 +27,7 @@
   {
     "License": "MIT License",
     "Name": "PyYAML",
-    "Version": "6.0.3"
+    "Version": "6.0.4"
   },
   {
     "License": "BSD-2-Clause",
@@ -162,7 +162,7 @@
   {
     "License": "MIT",
     "Name": "fastapi",
-    "Version": "0.163.2"
+    "Version": "0.165.0"
   },
   {
     "License": "BSD License",
@@ -212,7 +212,7 @@
   {
     "License": "MPL-2.0",
     "Name": "hypothesis",
-    "Version": "6.170.0"
+    "Version": "6.170.17"
   },
   {
     "License": "BSD-3-Clause",
@@ -452,7 +452,7 @@
   {
     "License": "MIT",
     "Name": "pytest",
-    "Version": "9.1.1"
+    "Version": "9.2.0"
   },
   {
     "License": "Apache Software License; BSD License",
@@ -557,7 +557,7 @@
   {
     "License": "BSD-3-Clause",
     "Name": "starlette",
-    "Version": "1.3.1"
+    "Version": "1.10.0"
   },
   {
     "License": "BSD License",
@@ -577,7 +577,7 @@
   {
     "License": "BSD-3-Clause",
     "Name": "threadpoolctl",
-    "Version": "3.7.0"
+    "Version": "3.8.0"
   },
   {
     "License": "MIT License",
