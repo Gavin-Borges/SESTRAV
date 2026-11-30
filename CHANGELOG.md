@@ -30,13 +30,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `pyproject.toml`, `tox.ini` or `setup.cfg` carries a pytest section; if a
   `conftest.py` is tracked off its two-entry allowlist, or an allowlisted one binds at
   module level a name pytest reads from it (any `pytest_*` name, which covers every hook
-  and `pytest_plugins`, or `collect_ignore` or `collect_ignore_glob`) by a `def` or
-  `class`, an assignment (plain, annotated, augmented, unpacked or a walrus), a `for`
-  target or an import, or holds a `from ... import *`; if a `ruff.toml`, a `.ruff.toml`
-  or a nested `pyproject.toml` with a `[tool.ruff]` table is tracked; if the `-x` or
-  `--exclude` values on bandit command lines in `.github/workflows/security.yml` are not
-  exactly the one value `./tests/,./.ci_test_venv/,./.venv/,./build/`, compared whole so
-  that a widened list fails as a narrowed one does; if anything is tracked under
+  and `pytest_plugins`, or `collect_ignore` or `collect_ignore_glob`) by a `def`,
+  `async def` or `class`, an assignment (plain, annotated, augmented, unpacked or a
+  walrus), a `for` or `with ... as` target, a `type` alias, an import or a `match`
+  capture, or declares one `global` anywhere in the module, or uses one as a
+  comprehension target, or holds a `from ... import *`; a name set at run time through
+  `globals()`, `setattr` on the module or a module-level `__getattr__` is not read,
+  though pytest 9.1.1 honours all three; if a `ruff.toml`, a `.ruff.toml` or a nested
+  `pyproject.toml` with a `[tool.ruff]` table is tracked; if the `run:` values in
+  `.github/workflows/security.yml` hold other than exactly one line with `bandit` as a
+  word, or the exclusion bandit would take from that line is not exactly
+  `./tests/,./.ci_test_venv/,./.venv/,./build/`, compared whole so that a widened list
+  fails as a narrowed one does (each `run:` value is read as YAML folds it and split
+  into words as bash splits them, a line-ending backslash joining the next, and the
+  words after `bandit` are parsed with bandit 1.9.4's options declared, so an
+  abbreviated `--excl`, an attached `-x./src/`, a combined `-llx` and the last of
+  several values count as bandit counts them; a word on that line holding any character
+  but ASCII letters, digits and `._,/=:+@%-`, such as a quote or `$`, fails rather than
+  being guessed at; bandit's other options and the rest of the step are not compared);
+  if anything is tracked under
   `build/`, `.venv/` or `.ci_test_venv/`, or code outside `tests/` imports `tests` or
   `build` by an absolute import or by an `import_module` or `__import__` call naming a
   literal module, read through an import alias and as the `name=` keyword too; or if a

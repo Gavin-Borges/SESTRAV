@@ -12,8 +12,11 @@ Each discovery rule here was read from the tool, at the version this repository 
   walks every target with os.walk for files named `.bandit` and loads the one it finds
   (two or more exit 2). The walk does not apply `-x`, so a `.bandit` under tests/
   counts. CI's bandit step passes no `--ini`. bandit reads pyproject.toml only when
-  `-c` names it. Its exclusion flags are `-x` and `--exclude`, so the step's value is
-  read back out of the workflow and compared whole - see `bandit_exclusions`.
+  `-c` names it. Its exclusion is `-x`/`--exclude`, `action="store"`, on a parser that
+  keeps argparse's default `allow_abbrev`, so `--excl`, `-x./src/` and `-llx` all set
+  it and the last one given wins. The step's command line is therefore read back out
+  of the workflow through a parser declaring bandit's options, and the value bandit
+  would use is compared whole - see `bandit_exclusions`.
 * pytest 9.1.1, `locate_config` and `load_config_dict_from_file` in
   _pytest/config/findpaths.py: starting at each argument (tests/ for CI's
   `python -m pytest tests/`) and moving up through its parents, the first directory
@@ -88,6 +91,7 @@ such file EXISTS in the tracked tree.
 
 from __future__ import annotations
 
+import argparse
 import ast
 import io
 import posixpath
@@ -97,10 +101,12 @@ import sys
 import tokenize
 import tomllib
 import warnings
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -215,7 +221,8 @@ def conftest_drift(paths: Iterable[str]) -> tuple[list[str], list[str]]:
 # `from tests._h import pytest_collection_modifyitems` and `import m as pytest_x` all
 # install a hook without a `def`. collect_ignore and collect_ignore_glob are read by
 # _pytest/main.py and drop paths from collection outright, which is the same power.
-# So a binding of any shape under one of these names is reported, not only a `def`.
+# So a binding under one of these names is reported, not only a `def`;
+# `conftest_hooks` lists the statements it reads and what it cannot see.
 CONFTEST_COLLECTION_NAMES = ("collect_ignore", "collect_ignore_glob")
 # Reported for `from x import *`, which can bring in any of the above unseen.
 STAR_IMPORT = "import *"
@@ -256,17 +263,38 @@ def _module_scope_nodes(tree: ast.Module) -> list[ast.AST]:
 def conftest_hooks(sources: Mapping[str, str]) -> list[tuple[str, str]]:
     """(path, name) of every module-level binding in a conftest that pytest would read.
 
-    Any binding shape counts, because pytest reads the resulting ATTRIBUTE and not the
-    statement: a `def`, a plain or annotated assignment, `+=`, tuple unpacking, a
-    walrus, an imported name or alias, and `import *`. Returned in path and line order.
+    pytest reads the resulting ATTRIBUTE, not the statement, so the binding is what
+    counts. Read at module level: a `def`, `async def` or `class`; any name in a store
+    context, which is an assignment target (plain, annotated, augmented, unpacked or a
+    walrus), a `for`, `with ... as` or comprehension target, or a `type` alias; an
+    imported name or alias, and `import *`; and a `match` capture (`case pytest_x:`,
+    `case [*pytest_x]:`, `case {**pytest_x}:`). Also read
+    is a name declared `global` anywhere in the module, since the function or class
+    body holding the declaration binds the module's attribute when it runs. Returned
+    in path and line order. An `except ... as` name is not read: Python unbinds it
+    when the handler ends.
+
+    Not read: an attribute made at run time through the namespace rather than by a
+    binding statement - `globals()[...]`, `setattr(sys.modules[__name__], ...)` and the
+    like - and a module-level `__getattr__`, which answers for any name pytest asks for.
+    pytest 9.1.1 honours all three.
     """
     found: set[tuple[str, int, str]] = set()
     for path, source in sources.items():
-        for node in _module_scope_nodes(_parse(source)):
+        tree = _parse(source)
+        # A `global` statement inside a pruned body still binds at module scope.
+        declared = [node for node in ast.walk(tree) if isinstance(node, ast.Global)]
+        for node in [*_module_scope_nodes(tree), *declared]:
             if isinstance(node, _DEFINITION):
                 names = [node.name]
             elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
                 names = [node.id]
+            elif isinstance(node, ast.Global):
+                names = node.names
+            elif isinstance(node, (ast.MatchAs, ast.MatchStar)):
+                names = [node.name] if node.name else []
+            elif isinstance(node, ast.MatchMapping):
+                names = [node.rest] if node.rest else []
             elif isinstance(node, ast.Import):
                 names = [a.asname or a.name.split(".")[0] for a in node.names]
             elif isinstance(node, ast.ImportFrom):
@@ -324,30 +352,118 @@ UNSCANNED_TREES = tuple(
 # The importable names of the unscanned trees; .venv and .ci_test_venv have none.
 UNSCANNED_PACKAGES = ("tests", "build")
 
-# bandit's exclusion flags, as its argparse declares them: -x and --exclude, the long
-# form with a space or an `=`. A following space or `=` is required so that another
-# flag beginning with -x does not match.
-BANDIT_EXCLUDE_FLAG = re.compile(r"(?:^|\s)(?:-x|--exclude)(?:\s+|=)(\S+)")
-# A bandit invocation: the word delimited, so a `bandit:` job key and a `` `bandit` ``
-# in prose do not count as command lines.
-BANDIT_COMMAND = re.compile(r"(?:^|\s)bandit\s")
+# bandit 1.9.4's options as `main` in bandit/cli/main.py declares them, grouped by how
+# many values each takes, plus the -h/--help argparse adds. Option strings and arity
+# are all argparse needs to split a command line the way bandit's parser does: to
+# expand an abbreviation (`--excl` is --exclude, `--ex` is refused as ambiguous with
+# --exit-zero), to read a value attached to a short flag (`-x./src/`) or a run of
+# short flags (`-llx ./src/`), and to keep the LAST of several values, since -x is
+# action="store". Types, choices and the mutually exclusive groups are left out: each
+# can only make bandit refuse a command line, which fails the job, never narrows it.
+BANDIT_SWITCHES = (
+    ("-h", "--help"),
+    ("-r", "--recursive"),
+    ("-v", "--verbose"),
+    ("-d", "--debug"),
+    ("-q", "--quiet", "--silent"),
+    ("--ignore-nosec",),
+    ("--exit-zero",),
+    ("--version",),
+)
+BANDIT_COUNTERS = (("-l", "--level"), ("-i", "--confidence"))
+BANDIT_VALUED = (
+    ("-a", "--aggregate"),
+    ("-n", "--number"),
+    ("-c", "--configfile"),
+    ("-p", "--profile"),
+    ("-t", "--tests"),
+    ("-s", "--skip"),
+    ("--severity-level",),
+    ("--confidence-level",),
+    ("-f", "--format"),
+    ("--msg-template",),
+    ("-x", "--exclude"),
+    ("-b", "--baseline"),
+    ("--ini",),
+)
+BANDIT_OPTIONAL_VALUE = (("-o", "--output"),)  # nargs="?"
+# A word the shell hands to bandit unchanged: no quote, escape, expansion, comment,
+# glob, brace, redirection or command separator can occur in one.
+PLAIN_SHELL_WORD = re.compile(r"[A-Za-z0-9._,/=:+@%-]+")
 
 
-def bandit_exclusions(workflow: str) -> list[str]:
-    """The value of every exclusion flag on a bandit command line in `workflow`.
+class _BanditCommandLine(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        raise ValueError(f"bandit would refuse this command line: {message}")
 
-    Returned so a caller can compare the list for EQUALITY. A substring test cannot:
-    a WIDENED argument such as `-x ./tests/,./build/,./src/,./scripts/` CONTAINS the
-    expected `-x ./tests/,./build/`, so `BANDIT_EXCLUDE_ARG in workflow` passes while
-    src/ and scripts/ have silently left the scan. Returning the values also makes a
-    bandit step this cannot read fail closed: it yields nothing and the equality fails.
+
+def _bandit_parser() -> argparse.ArgumentParser:
+    parser = _BanditCommandLine(prog="bandit", add_help=False)  # -h is a switch above
+    parser.add_argument("targets", nargs="*")
+    for flags in BANDIT_SWITCHES:
+        parser.add_argument(*flags, action="store_true")
+    for flags in BANDIT_COUNTERS:
+        parser.add_argument(*flags, action="count")
+    for flags in BANDIT_VALUED:
+        parser.add_argument(*flags)
+    for flags in BANDIT_OPTIONAL_VALUE:
+        parser.add_argument(*flags, nargs="?")
+    return parser
+
+
+def _run_scripts(node: object) -> Iterator[str]:
+    """Every `run:` string in a loaded workflow: the scripts its steps hand to a shell."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "run" and isinstance(value, str):
+                yield value
+            else:
+                yield from _run_scripts(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _run_scripts(item)
+
+
+def bandit_exclusions(workflow: str) -> list[str | None]:
+    """The exclusion bandit would use, for each bandit command in `workflow`'s steps.
+
+    The workflow is loaded as YAML, so a `run:` value folded over several lines is one
+    command, as GitHub runs it. Each script is then split the way bash splits it: a
+    line ending in a backslash joins the next, and words break at spaces and tabs. A
+    line holding the word `bandit` is a bandit command, and the words after it go
+    through `_bandit_parser`, so the value is the one bandit ends up with - the last
+    exclusion given, in any spelling its parser accepts - or None where none is given
+    and bandit's built-in default applies.
+
+    Returned so a caller can compare for EQUALITY. A substring test cannot: a WIDENED
+    argument such as `-x ./tests/,./build/,./src/,./scripts/` CONTAINS the expected
+    `-x ./tests/,./build/`, so `BANDIT_EXCLUDE_ARG in workflow` passes while src/ and
+    scripts/ have silently left the scan.
+
+    Fails closed. A bandit line with a word that is not a `PLAIN_SHELL_WORD` (a quote,
+    a backslash, `$`, a backtick, `#`, `;`, `&`, `|`, a redirection, a glob or a brace)
+    raises ValueError rather than guess what the shell passes on, and so does a command
+    line bandit's parser would refuse. A bandit run this cannot see - from a script
+    file, from an action, or by a path such as `.venv/bin/bandit` - yields no value,
+    which is not the pinned one.
+
+    Only the exclusion is read: bandit's other options (its targets, `-c`, whose
+    `exclude_dirs` bandit adds to `-x`, `--ini`, the levels, `-t`, `-s`, `-p`,
+    `--exit-zero`, and `-h` and `--version`, on which bandit exits 0 without scanning)
+    and the step around the command (its `shell`, `if` and `continue-on-error`) are not
+    compared.
     """
-    return [
-        match.group(1)
-        for line in workflow.splitlines()
-        if BANDIT_COMMAND.search(line)
-        for match in BANDIT_EXCLUDE_FLAG.finditer(line)
-    ]
+    values: list[str | None] = []
+    for script in _run_scripts(yaml.safe_load(workflow)):
+        for line in script.replace("\\\n", "").split("\n"):
+            words = re.split(r"[ \t]+", line.strip(" \t"))
+            if "bandit" not in words:
+                continue
+            if not all(PLAIN_SHELL_WORD.fullmatch(word) for word in words):
+                raise ValueError(f"a bandit command line the shell would rewrite: {line!r}")
+            args = _bandit_parser().parse_args(words[words.index("bandit") + 1 :])
+            values.append(args.exclude)
+    return values
 
 
 def tracked_in_unscanned_trees(paths: Iterable[str]) -> list[str]:
@@ -755,10 +871,13 @@ def test_conftest_hook_check_flags_hooks_and_plugins_but_not_fixtures() -> None:
     ]
 
 
-# Every binding shape pytest honours that a `def`-and-plain-assignment check misses.
-# Each was read off pytest 9.1.1: parse_hookimpl_opts takes any routine attribute named
-# pytest_*, and _pytest/main.py reads collect_ignore and collect_ignore_glob. All eight
-# returned [] before 2026-11-30.
+# Binding shapes pytest honours that a `def`-and-plain-assignment check misses. Each
+# was read off pytest 9.1.1: parse_hookimpl_opts takes any routine attribute named
+# pytest_*, and _pytest/main.py reads collect_ignore and collect_ignore_glob. The check
+# as first written returned [] for 13 of the first 14 (all but async_def_hook). The
+# match captures and the `global` forms were added later; the check before them
+# returned [] for each, and pytest 9.1.1 ran 0 of 2 tests under a conftest built from
+# each one's shape.
 HOOK_BINDING_FORMS = {
     "collect_ignore": ("collect_ignore = ['test_a.py']\n", "collect_ignore"),
     "collect_ignore_glob": ("collect_ignore_glob = ['test_*.py']\n", "collect_ignore_glob"),
@@ -792,6 +911,35 @@ HOOK_BINDING_FORMS = {
         "async def pytest_collection_modifyitems(config, items):\n    items.clear()\n",
         "pytest_collection_modifyitems",
     ),
+    # A capture pattern binds in the enclosing scope, which here is the module's.
+    "match_capture": (
+        "match _clear:\n    case pytest_collection_modifyitems:\n        pass\n",
+        "pytest_collection_modifyitems",
+    ),
+    "match_capture_with_a_pattern": (
+        "match ['test_a.py']:\n    case list() as collect_ignore:\n        pass\n",
+        "collect_ignore",
+    ),
+    "match_star": (
+        "match ['test_*.py']:\n    case [*collect_ignore_glob]:\n        pass\n",
+        "collect_ignore_glob",
+    ),
+    "match_mapping_rest": (
+        "match {'test_*.py': 1}:\n    case {**collect_ignore_glob}:\n        pass\n",
+        "collect_ignore_glob",
+    ),
+    # The assignment sits in a pruned body; the declaration is what reaches the module.
+    "global_in_a_called_function": (
+        "def _f():\n"
+        "    global pytest_collection_modifyitems\n"
+        "    pytest_collection_modifyitems = _clear\n"
+        "_f()\n",
+        "pytest_collection_modifyitems",
+    ),
+    "global_in_a_class_body": (
+        "class _C:\n    global collect_ignore_glob\n    collect_ignore_glob = ['test_*.py']\n",
+        "collect_ignore_glob",
+    ),
 }
 
 
@@ -813,6 +961,9 @@ def test_conftest_hook_check_flags_every_binding_shape_pytest_reads(
         "class C:\n    def pytest_collection_modifyitems(self, config, items):\n        pass\n",
         "class C:\n    collect_ignore = ['test_a.py']\n",
         "def f(items=None):\n    collect_ignore = ['a']\n    return collect_ignore\n",
+        # A capture inside a function binds a local; a `global` of another name is inert.
+        "def f(h):\n    match h:\n        case pytest_collection_modifyitems:\n            pass\n",
+        "def f():\n    global other\n    other = 1\n",
         # Names that only resemble one.
         "pytest = 1\npytestmark = []\ncollect_ignored = ['a']\nignore_collect = ['a']\n",
         "import pytest\nfrom pathlib import Path\n",
@@ -866,24 +1017,85 @@ def test_bandit_exclusion_check_reads_a_widened_list_as_different() -> None:
     [
         ("        run: bandit -r . --exclude=./build/\n", ["./build/"]),
         ("        run: bandit -r . --exclude ./build/\n", ["./build/"]),
-        ("        run: bandit -r . -x ./build/ -x ./dist/\n", ["./build/", "./dist/"]),
+        # -x is action="store", so bandit keeps the last one given.
+        ("        run: bandit -r . -x ./build/ -x ./dist/\n", ["./dist/"]),
         # A narrowed list is a different value too, in the other direction.
         ("        run: bandit -r . -ll -x ./tests/\n", ["./tests/"]),
-        # No exclusion at all: the whole tree scanned, still not the pinned value.
-        ("        run: bandit -r . -ll\n", []),
+        # No exclusion at all: bandit's built-in default, still not the pinned value.
+        ("        run: bandit -r . -ll\n", [None]),
         # Not bandit, so not bandit's exclusions.
         ("        run: ruff check . -x ./build/\n", []),
-        # Prose and the job key, which name bandit without invoking it.
+        # The job key and a YAML comment, which name bandit without running it.
         ("  bandit:\n", []),
         ("        # the `bandit` job declares -x ./src/\n", []),
-        # A flag that merely starts with -x.
-        ("        run: bandit -r . -xyz ./build/\n", []),
+        # No bandit flag merely starts with -x: argparse reads -xyz as -x yz.
+        ("        run: bandit -r . -xyz\n", ["yz"]),
     ],
 )
 def test_bandit_exclusion_check_reads_only_a_bandit_command_line(
-    line: str, expected: list[str]
+    line: str, expected: list[str | None]
 ) -> None:
     assert bandit_exclusions(line) == expected
+
+
+PINNED_BANDIT_COMMAND = f"bandit -r . -ll {BANDIT_EXCLUDE_ARG}"
+
+
+# Spellings bandit's parser accepts after the pinned -x. For each, bandit 1.9.4's own
+# parser on CPython 3.11.15 ends up excluding ./src/ alone, while the regex reader this
+# replaced returned the pinned value alone, so the equality passed.
+@pytest.mark.parametrize(
+    "workflow",
+    [
+        pytest.param(f"run: {PINNED_BANDIT_COMMAND} --excl ./src/\n", id="abbreviated_flag"),
+        pytest.param(f"run: {PINNED_BANDIT_COMMAND} --exc=./src/\n", id="abbreviated_flag_eq"),
+        pytest.param(f"run: {PINNED_BANDIT_COMMAND} -x./src/\n", id="attached_value"),
+        pytest.param(f"run: {PINNED_BANDIT_COMMAND} -llx ./src/\n", id="combined_short_flags"),
+        pytest.param(f"run: {PINNED_BANDIT_COMMAND} -rx./src/\n", id="combined_and_attached"),
+        # YAML folds these into one line before the shell sees them, and bash joins a
+        # line that ends in a backslash to the next.
+        pytest.param(f"run: {PINNED_BANDIT_COMMAND}\n  --excl ./src/\n", id="plain_scalar"),
+        pytest.param(f"run: >\n  {PINNED_BANDIT_COMMAND}\n  --excl ./src/\n", id="folded"),
+        pytest.param(
+            f"run: |\n  {PINNED_BANDIT_COMMAND} \\\n    --excl ./src/\n", id="continued_line"
+        ),
+    ],
+)
+def test_bandit_exclusion_check_reads_the_value_bandit_would_use(workflow: str) -> None:
+    assert bandit_exclusions(workflow) == ["./src/"]
+
+
+# A command line whose words the shell would change before bandit sees them, or that
+# bandit's parser refuses, raises rather than being read as the pinned value. The
+# regex reader returned the pinned value alone for each.
+SHELL_REWRITES = "the shell would rewrite"
+BANDIT_REFUSES = "bandit would refuse"
+
+
+@pytest.mark.parametrize(
+    ("workflow", "reason"),
+    [
+        pytest.param(
+            f'run: {PINNED_BANDIT_COMMAND} "--excl" ./src/\n', SHELL_REWRITES, id="quoted_flag"
+        ),
+        # bash splits an unquoted variable into words, so with SKIPS set to
+        # `B101 --excl ./src/` bandit receives `-s B101 --excl ./src/`. Read as words
+        # the parser would take `$SKIPS` as -s's value and keep the pinned -x.
+        pytest.param(
+            f"run: {PINNED_BANDIT_COMMAND} -s $SKIPS\n", SHELL_REWRITES, id="shell_variable"
+        ),
+        pytest.param(f"run: {PINNED_BANDIT_COMMAND} || true\n", SHELL_REWRITES, id="or_true"),
+        # bandit itself exits 2 here: `--ex` could be --exclude or --exit-zero.
+        pytest.param(
+            f"run: {PINNED_BANDIT_COMMAND} --ex ./src/\n", BANDIT_REFUSES, id="ambiguous_prefix"
+        ),
+    ],
+)
+def test_bandit_exclusion_check_refuses_a_command_line_it_cannot_read(
+    workflow: str, reason: str
+) -> None:
+    with pytest.raises(ValueError, match=reason):
+        bandit_exclusions(workflow)
 
 
 def test_unscanned_tree_check_flags_files_tracked_there() -> None:
