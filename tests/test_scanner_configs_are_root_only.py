@@ -70,7 +70,8 @@ and a conversion with the `}` on the next line. All four parse under
 `feature_version=(3, 11)`, so the AST pass cannot see them either. The pass now reads
 each replacement field as one span of source text, which is what catches a merge, and
 checks a conversion's own text. Re-measured over those 1,100 sources: 156 disagreements
-before, 0 after, identical on 3.11.15, 3.13.15 and 3.14.7.
+before, 0 after, identical on 3.13.15 and 3.14.7. On 3.11.15 the extra passes are
+skipped, so the check reads 0 both before and after.
 
 Limits
 ------
