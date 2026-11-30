@@ -28,15 +28,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   comment with bandit's two regexes, copied verbatim from bandit 1.9.4, against a frozen
   copy of bandit 1.9.4's 76 test ids, and accepts a comment only when it names at least
   one id and bandit reads every id it names, so `# nosec B602,B603`, which suppresses
-  B603 alone, is refused too. Where bandit 1.9.4 is installed, the test also compares the
-  copied regexes and the frozen ids with bandit's own, checks each planted form against
-  bandit's parser, and runs that parser on every scanned suppression, which also catches
-  a word after the ids that bandit takes for a test name (`exec_used` adds B102). Those
-  comparisons skip without bandit, as in CI's test job, which does not install it. A
-  check that never skips requires the frozen version to equal the bandit pin in
-  `environments/requirements-security.txt`, so a bandit bump fails the suite until the
-  ids are regenerated, with the command in the failure message. All 44 suppressions in
-  the scanned tree pass unchanged.
+  B603 alone, is refused too. Bandit also reads a word after the ids as a test name when
+  it is one, so `# nosec B602 exec_used` suppresses B102 as well; the test therefore also
+  freezes bandit 1.9.4's test names with the id each resolves to, and refuses a comment
+  unless bandit reads exactly the ids it names. Both frozen copies work without bandit,
+  as in CI's test job, which does not install it. Where bandit 1.9.4 is installed, the
+  test also compares the copied regexes, the frozen ids and names, and its reading of
+  each planted form with bandit's own, and runs bandit's parser on every scanned
+  suppression. A check that never skips requires the frozen version to equal the bandit
+  pin in `environments/requirements-security.txt`, so a bandit bump fails the suite until
+  the ids and names are regenerated, with the command in the failure message. The scan
+  covers `*.pyw` as well as `*.py`, bandit's default include. All 44 suppressions in the
+  scanned tree pass unchanged.
 - **`SECURITY.md`'s anyio risk acceptance (GHSA-g36m-r6gw-cj73) records a weekly
   re-review, made on 2026-11-29 (UTC), one day after the first date the entry set.**
   anyio still has no release after 4.16.0, and none carries the fix; the advisory is
