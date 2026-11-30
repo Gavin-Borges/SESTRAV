@@ -460,6 +460,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the override's return.
 
 ### Fixed
+- **`scripts/run_prime_wrapper.py`'s WSL PRIME probe now waits a bounded 20 seconds and
+  treats a timeout as "WSL PRIME not available", instead of blocking forever.** The probe
+  `subprocess.run(["wsl", "-e", "bash", "-c", PRIME_WSL_PROBE], ...)` carried no
+  `timeout=`, so on a machine where WSL is installed but unresponsive it never returned;
+  on this workstation `wsl.exe -e true` does not return, and a pre-push run of the full
+  test suite was recorded blocking for 22 minutes on this call. The probe runs on every
+  Windows invocation of the wrapper, whether or not PRIME is installed. 20 seconds is far
+  above the `test -x` on a local path that the probe actually performs, leaving the budget
+  for `wsl.exe` cold-starting a distribution, and well under the 180-second timeout that
+  `tests/test_snakemake_shell_quoting.py`'s `_run` helper puts on the snakemake process
+  that reaches this wrapper. A timeout further out does not substitute for this one:
+  measured on this workstation with no `wsl` involved, a parent calling
+  `subprocess.run(..., capture_output=True, timeout=2)` on a child that spawns a
+  6-second grandchild and exits raised `TimeoutExpired` only after 6.1 seconds, because
+  `run` keeps waiting on the inherited pipe the surviving grandchild holds.
+  `subprocess.TimeoutExpired` is a `SubprocessError` subclass, so the pre-existing
+  handler already caught it and no exception could escape before this change; it is now
+  caught by name so the intent is explicit and so the message says WSL did not answer
+  rather than that it answered no. The real PRIME run via WSL deliberately keeps no
+  timeout, because its own handler falls back to simulated scores, so any bound short
+  enough to catch a hang could convert a slow but working run into silently simulated
+  output, and no PRIME runtime has been measured here to size one against.
+  `tests/test_run_prime_wrapper_wsl_probe_timeout.py` stubs `subprocess.run`, raises
+  `TimeoutExpired` from the probe, and asserts that the probe is called with a finite
+  timeout at or below 180 seconds, that `main()` then takes the not-available path and
+  writes its usual `simulated=1` output without hanging, that the message names the
+  bound, and that a probe answering yes still reaches the WSL run with no timeout on it.
+  `wsl` is never invoked by any of it.
 - **The Dependabot render-lockfile guard in `.github/workflows/dependency-lockfile-check.yml`
   now runs when the freshness check before it fails, which is the case Dependabot pull
   requests reach.** The `Block Dependabot from editing the hand-maintained render lockfile`
