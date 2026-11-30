@@ -17,20 +17,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
-- **Pull-request diffs now show the three JSON files that hold a gate's pinned content,
-  which `.gitattributes` had collapsed along with every other JSON file.** Its
-  `*.json linguist-generated=true` marks every JSON file generated, and GitHub hides a
-  generated file's diff by default (GitHub Docs, "Customizing how changed files appear on
-  GitHub"). So a change to `docs/line_citations.json`, `docs/qualifier_bindings.json` or
-  `data/immunogenicity_dataset_v5_provenance.json`, which
-  `scripts/check_doc_line_citations.py`, `scripts/check_qualifier_bindings.py` and
-  `tools/check_dataset_provenance.py` read, was collapsed exactly where a weakening of
-  those gates would be reviewed. Three lines at the end of `.gitattributes` unmark those
-  files with `-linguist-generated`, the form that page gives, and `git check-attr` now
-  reports them `unset`. `docs/sbom.json`, rewritten whenever a lock is regenerated, stays
-  collapsed. A new test, `tests/test_gate_json_files_show_in_pr_diffs.py`, checks all
-  four with `git check-attr` and checks that the files exist; it fails on the old
-  `.gitattributes`.
+- **Pull-request diffs now show the JSON files that hold the reference a gate checks
+  other files against, which `.gitattributes` had collapsed along with every other JSON
+  file.** Its `*.json linguist-generated=true` marks every JSON file generated, and GitHub
+  hides a generated file's diff by default (GitHub Docs, "Customizing how changed files
+  appear on GitHub"), so a change to such a file was collapsed exactly where a weakening of
+  its gate would be reviewed. Lines at the end of `.gitattributes` unmark them with
+  `-linguist-generated`, the form that page gives, and `git check-attr` now reports them
+  `unset`: `docs/line_citations.json` (`scripts/check_doc_line_citations.py`),
+  `docs/qualifier_bindings.json` (`scripts/check_qualifier_bindings.py`),
+  `data/immunogenicity_dataset_v5_provenance.json` (`tools/check_dataset_provenance.py`),
+  `docs/strict_typing_ratchet.json` (`tools/check_strict_typing.py`),
+  `data/validation_baselines.json` (the baseline `src/continuous_validation.py` compares
+  against in `.github/workflows/iedb_benchmark.yml`), and every file that
+  `scripts/check_digest_portability.py` reads for recorded digests, through five glob
+  lines copied from its `PATTERNS`. The set was found by running `git check-attr` over
+  every tracked JSON file and searching the workflows, `scripts/` and `tools/` for each
+  name; the digest files needed that gate's own patterns, because it selects them by
+  glob. `docs/sbom.json`, which `tools/check_sbom_freshness.py` checks against an
+  artifact generated from the lockfile, stays collapsed. A new test,
+  `tests/test_gate_json_files_show_in_pr_diffs.py`, checks with `git check-attr`, reading
+  the index with the system and per-user attribute files switched off, that exactly these
+  files are unmarked, that none is marked binary, and that the SBOM stays collapsed; it
+  fails on the old `.gitattributes`.
 - **`SECURITY.md`'s anyio risk acceptance (GHSA-g36m-r6gw-cj73) records a weekly
   re-review, made on 2026-11-29 (UTC), one day after the first date the entry set.**
   anyio still has no release after 4.16.0, and none carries the fix; the advisory is

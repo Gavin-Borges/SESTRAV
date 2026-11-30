@@ -158,15 +158,31 @@ tests/**/*.csv text eol=lf
 scripts/hooks/* text eol=lf
 
 # Added 2026-11-30: `*.json linguist-generated=true` at the top of this file makes
-# GitHub hide every JSON file's diff by default, and that included the three files a
-# reviewer must read to see a gate being weakened: the pinned content of
-# scripts/check_doc_line_citations.py, the bindings of scripts/check_qualifier_bindings.py
-# and the corpus sidecar tools/check_dataset_provenance.py reads. Only these three are
-# unmarked, not docs/*.json, so docs/sbom.json stays collapsed when a lock is regenerated.
-# `-linguist-generated` is the form GitHub documents for unmarking a file. These lines
-# sit at the end, not under the `*.json` rule, because a tracked comment cites a line of
-# this file by number; the last matching line wins either way. The result is checked
-# with `git check-attr` by tests/test_gate_json_files_show_in_pr_diffs.py.
+# GitHub hide every JSON file's diff by default, and that included each JSON file
+# holding the reference a gate checks other files against, which is where a
+# reviewer must look to see that gate being weakened. These lines unmark them with
+# `-linguist-generated`, the form GitHub documents for unmarking a file:
+#   - the pinned content of scripts/check_doc_line_citations.py, the bindings of
+#     scripts/check_qualifier_bindings.py, the corpus sidecar
+#     tools/check_dataset_provenance.py reads, the file list of
+#     tools/check_strict_typing.py, and the baseline AUC-PR
+#     src/continuous_validation.py compares against for iedb_benchmark.yml;
+#   - every file scripts/check_digest_portability.py reads for recorded digests.
+#     The five glob lines are its PATTERNS, verbatim, so a file it selects later is
+#     shown too.
+# docs/sbom.json stays collapsed: it is what tools/check_sbom_freshness.py checks,
+# against an artifact generated from the lockfile, not a reference other files are
+# checked against, and it is rewritten whenever a lock is regenerated. These lines
+# sit at the end, not under the `*.json` rule, because a tracked comment cites a
+# line of this file by number; the last matching line wins either way. The result
+# is checked with `git check-attr` by tests/test_gate_json_files_show_in_pr_diffs.py.
 docs/line_citations.json -linguist-generated
 docs/qualifier_bindings.json -linguist-generated
 data/immunogenicity_dataset_v5_provenance.json -linguist-generated
+docs/strict_typing_ratchet.json -linguist-generated
+data/validation_baselines.json -linguist-generated
+*provenance*.json -linguist-generated
+*.provenance.json -linguist-generated
+*model_artifact_checksums.json -linguist-generated
+*zenodo_manifest*.json -linguist-generated
+*conformal_coverage*.json -linguist-generated
