@@ -133,10 +133,17 @@ is UNDETERMINED, not IN_RANGE.
                 single-version-pin-above-unresolved: the same range, the pin above X,
                 and the patched versions do not resolve it.
                 below-range-patched-above-pin: the pin is outside the range, yet a
-                patched version at or below the lower bound is above the pin, on any
-                release line: such a fix shows the range is incomplete below its lower
-                bound (pin 1.25.11 against `>= 2.0.0, < 2.2.2` patched `2.2.2, 1.26.19`
-                is not known to be unaffected). Here, and only here, a patched clause
+                patched version at or below the lower bound is above the pin, whatever
+                release line that version is on: such a fix shows the range is incomplete
+                below its lower bound (pin 1.25.11 against `>= 2.0.0, < 2.2.2` patched
+                `2.2.2, 1.26.19` is not known to be unaffected). The rule does not apply
+                where those set-aside versions, read on their own the way a list of
+                several is read below, resolve the pin: against `>= 1.8.0, < 1.8.2`
+                patched `1.8.2, 1.7.4, 1.6.2` the pin 1.6.3 is FIXED, since 1.6.2 is the
+                fix on its line, while 1.6.1, below it, is not. One set-aside version
+                never resolves a pin below it, nor does a list holding any clause that
+                names no version, so neither is excepted: with `see notes` added to that
+                list, 1.6.3 stays UNDETERMINED. Here, and only here, a patched clause
                 that names no fix is read too (`1.26.19 (backport)`, `2.2.2; 1.26.19`,
                 `urllib3-1.26.19`): every run of ASCII letters, digits and `. ! + _ -`
                 in it that is a PEP 440 version once those punctuation marks are
@@ -860,8 +867,11 @@ def _classify(
         # fixes resolve this pin on its OWN release line, which `patched_resolves` decides by
         # the same per-line reading used inside the range. Without that second test a pin at or
         # above its own line's backport is doubted permanently: no acceptance can clear an
-        # UNDETERMINED row, so such a run exits 1 until the pin changes release line.
-        if any(pin < fix for fix in set_aside) and not patched_resolves(pin, set_aside, 0)[0]:
+        # UNDETERMINED row, so such a run exits 1 until the pin changes release line. It is
+        # handed the whole list's count of clauses that name no version, as inside the range,
+        # so any such clause keeps the row open: it may be the pin's own line's fix.
+        if (any(pin < fix for fix in set_aside)
+                and not patched_resolves(pin, set_aside, unusable)[0]):
             return UNDETERMINED, BELOW_RANGE_RULE, note
         written = [fix for fix in mentioned if floor is not None and Version(fix.public) <= floor
                    and pin < fix]

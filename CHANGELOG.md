@@ -32,8 +32,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   That does not apply where the readable patched versions at or below the lower bound
   resolve the pin on its own release line, read as the entry below reads a list of several:
   against `>= 1.8.0, < 1.8.2` patched `1.8.2, 1.7.4, 1.6.2` the pin 1.6.3 is FIXED, since
-  1.6.2 is the fix on its line, while 1.6.1, below it, is UNDETERMINED. A version written
-  inside a clause the watch cannot otherwise read has no such exception. A patched version
+  1.6.2 is the fix on its line, while 1.6.1, below it, is UNDETERMINED. A list holding a
+  clause the watch cannot otherwise read has no such exception, whether a version is
+  written inside that clause or not, since such a clause may be the fix on the pin's line:
+  with `1.6.9 (backport)` or `see notes` added to that list the pin 1.6.3 is UNDETERMINED,
+  as it is against `1.8.2, 1.7.4 (backport), 1.6.2 (backport)`. A patched version
   at or below a range's lower bound no longer resolves a pin, so against patched `1.9` the
   pin 2.5 is now IN_RANGE for `>= 2.0` and UNDETERMINED for `= 2.0`. Beside an IN_RANGE row,
   another entry's unread or unresolved row for the same advisory and pin is now reported

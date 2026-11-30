@@ -1290,6 +1290,16 @@ def test_a_pin_between_the_range_and_the_fix_fails_the_run_end_to_end(tmp_path, 
         # spare this one. Guards the narrowing against over-reach in the FIXED direction.
         (">= 1.8.0, < 1.8.2", "1.8.2, 1.7.4, 1.6.2", "1.6.1", watch.UNDETERMINED,
          "below-range-patched-above-pin"),
+        # Nor a pin whose list holds a clause that names no version: that clause may be a fix
+        # on 1.6.3's line above it, so the own-line reading spares nothing (the first row read
+        # FIXED while the spare ignored such clauses). A fix on that line above the pin,
+        # written in an unreadable clause or listed, keeps the row open as well.
+        (">= 1.8.0, < 1.8.2", "1.8.2, 1.7.4, 1.6.2, see notes", "1.6.3", watch.UNDETERMINED,
+         "below-range-patched-above-pin"),
+        (">= 1.8.0, < 1.8.2", "1.8.2, 1.7.4, 1.6.2, 1.6.9 (backport)", "1.6.3",
+         watch.UNDETERMINED, "below-range-patched-above-pin"),
+        (">= 1.8.0, < 1.8.2", "1.8.2, 1.7.4, 1.6.2, 1.6.9", "1.6.3", watch.UNDETERMINED,
+         "below-range-patched-above-pin"),
         # No listed fix is on the pin's line at all (1.25.x appears nowhere), so the several-fix
         # reading resolves nothing and the row stays open. Pinned because a mutant of this rule
         # that reads "every set-aside fix is above the pin" instead of "any of them is" passes
@@ -1317,6 +1327,10 @@ def test_a_fix_at_or_below_the_lower_bound_clears_nothing(rng, patched, pinned, 
         # an acceptance cannot clear an UNDETERMINED row, so without this the pin would hold
         # the gate at exit 1 until it moved to another release line it does not need.
         (">= 1.8.0, < 1.8.2", "1.8.2, 1.7.4, 1.6.2", "1.6.3", "out-of-range"),
+        # Only the set-aside fixes are read for that test, and 1.9, above the lower bound, is
+        # not one. Read with them, 1.9 (release line 1) would be a fix on 1.6.3's line above
+        # it and keep the row open. Pins the choice of list, which no other test does.
+        (">= 1.8.0, < 1.8.2", "1.7.4, 1.6.2, 1.9", "1.6.3", "out-of-range"),
     ],
 )
 def test_a_fix_above_the_lower_bound_still_clears(rng, patched, pinned, rule):
