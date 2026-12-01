@@ -62,8 +62,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the body as it arrives and answers 413 once the count passes the cap, whatever
   `Content-Length` said. Under uvicorn that 400 is defence in depth: h11 answers a signed,
   non-numeric or over-20-digit `Content-Length`, or two different ones, with its own 400
-  before the app runs, and merges two identical ones into one. The app is called only with a complete body within the cap, so a
-  413 never follows a response the app had started. The middleware runs inside
+  before the app runs, and merges two identical ones into one. The app is called only
+  with a complete body within the cap, so a 413 never follows a response the app had
+  started. The middleware runs inside
   `TrustedHostMiddleware`, so a foreign `Host` still gets 400 before the app reads any of
   its body. On the same stack after the change, 64 MiB bodies sent with `Content-Length`
   or chunked got a 39-byte 413 and the server's peak working set was 63.4 MiB, and a body
@@ -78,15 +79,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   writes in each of 14 runs, a request pipelined behind a 413 is no longer answered, and
   `Expect: 100-continue` still gets the 413 before any body is sent. A client still
   uploading when the 413 is sent may see the reset instead of the 413: on Windows with
-  the earlier pins, one that had sent `Connection: close` itself did;
-  on Linux with the new pins, one that streamed without pausing read the 413 in each of
-  three runs before its writes were reset. Starlette's 400 to a foreign `Host` does not
-  close the connection, so after it uvicorn still reads and discards whatever body the
-  client goes on sending: over 20,000 MiB in 8 seconds on the same stack. No setting
-  widens the cap. `tests/test_api_body_size_cap.py` drives the ASGI app and the middleware
-  directly, checks that every refusal closes the connection and that a response the app
-  sends does not, and pins the constant and the middleware order. Only the body is
-  bounded: slow senders and many concurrent requests were not measured.
+  the earlier pins, one that had sent `Connection: close` itself did; on Linux with the
+  new pins, one that streamed without pausing read the 413 in each of three runs before
+  its writes were reset. Starlette's 400 to a foreign `Host` sets no `Connection` header,
+  so an outermost `CloseOnUnreadBodyMiddleware` adds `Connection: close` to any response
+  that starts before the server has handed over the request's final body message.
+  Without it, after that 400 uvicorn read and discarded whatever body the client went on
+  sending: on the same stack, over 28,000 MiB of chunked body in 8 seconds and, after a
+  declared 10^15-byte `Content-Length`, over 6,500 MiB, in each of five runs. With it the
+  client's writes were reset after at most four more 64 KiB writes in each of ten runs,
+  and a foreign-`Host` 400 to a request with no body closes the connection too. A
+  response that starts after the whole body has been received is unchanged: two `/score`
+  requests pipelined in one write were both answered and neither response carried a
+  `Connection` header, and every `Host` measured in the entry above gets the same status
+  as before. The cap keeps its own `Connection: close`, because a 413 sent on the chunk
+  that completes the body comes after that final message. No setting widens the cap.
+  `tests/test_api_body_size_cap.py` drives the ASGI app, the cap and the outer wrapper
+  directly, checks that every refusal, the foreign-`Host` 400 included, carries one
+  `Connection: close` and that a response the app sends after the body carries none, and
+  pins the constant and the order of the three middlewares. Only the body is bounded:
+  slow senders and many concurrent requests were not measured.
 - **The demo's WebSocket now refuses any `Host` other than `localhost` and `127.0.0.1`, so
   a web page re-pointed at loopback by DNS rebinding no longer gets a demo session.**
   Binding `127.0.0.1` keeps other hosts out but not a page the local user visits: once the

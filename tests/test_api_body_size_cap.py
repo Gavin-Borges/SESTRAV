@@ -16,7 +16,9 @@ the cap before reading anything, counts the body otherwise, and calls the app on
 with a complete body within the cap, so a 413 can never follow a response the app
 had started. Each of its refusals carries Connection: close, so uvicorn closes the
 connection instead of reading on. It sits inside TrustedHostMiddleware, so a foreign
-Host still gets 400.
+Host still gets 400, and CloseOnUnreadBodyMiddleware sits outside both: it adds
+Connection: close to any response that starts before the server has handed over the
+request's final body message, which covers that 400.
 
 Requests are driven through api_main.app as raw ASGI calls, as in
 tests/test_api_trusted_host.py; no model is loaded, so a request that passes the cap
@@ -145,9 +147,11 @@ def test_the_cap_is_16_kib() -> None:
 
 
 def test_the_cap_runs_inside_the_host_check_with_the_module_constant() -> None:
-    """user_middleware[0] is the outermost: the Host check must run before the cap."""
+    """user_middleware[0] is the outermost: the closing wrapper must see every response,
+    the Host check's included, and the Host check must run before the cap."""
     installed = [(m.cls, m.kwargs) for m in api_main.app.user_middleware]
     assert installed == [
+        (api_main.CloseOnUnreadBodyMiddleware, {}),
         (TrustedHostMiddleware, {"allowed_hosts": ["localhost", "127.0.0.1"]}),
         (api_main.BodySizeLimitMiddleware, {"max_body_bytes": CAP}),
     ]
@@ -311,6 +315,33 @@ def test_every_refusal_closes_the_connection(
     header, it closes the connection once the response is sent."""
     status, _, server = _through_app(_scope(declared), chunks)
     assert status == expected
+    connection = [value for name, value in _response_headers(server) if name == b"connection"]
+    assert connection == [b"close"], "exactly one Connection header, saying close"
+
+
+@pytest.mark.parametrize("framing", ["content-length", "chunked"])
+def test_a_foreign_host_refusal_closes_the_connection(framing: str) -> None:
+    """Starlette's 400 is sent before any of the body is read. Without `connection:
+    close`, uvicorn keeps a keep-alive connection open after it and reads and discards
+    whatever body the client goes on sending, with no limit; the outermost wrapper adds
+    the header, once."""
+    declared = [str(64 * 2**20).encode("ascii")] if framing == "content-length" else None
+    status, _, server = _through_app(
+        _scope(declared, host="attacker.example:8000"), [b"x" * 65536] * 4
+    )
+    assert status == 400
+    assert server.receive_calls == 0
+    connection = [value for name, value in _response_headers(server) if name == b"connection"]
+    assert connection == [b"close"]
+
+
+def test_a_foreign_host_refusal_closes_even_without_a_body() -> None:
+    """The wrapper goes by the messages the server has handed over, not by the request's
+    headers, so a refusal sent before the final one closes even a bodiless request."""
+    status, _, server = _through_app(
+        _scope(None, host="attacker.example:8000", method="GET", path="/health"), [b""]
+    )
+    assert status == 400
     assert (b"connection", b"close") in _response_headers(server)
 
 
@@ -324,9 +355,12 @@ def test_a_normal_request_is_unaffected(model_unloaded: None) -> None:
 
 
 def test_a_get_without_a_body_is_unaffected(model_unloaded: None) -> None:
-    status, response, _ = _through_app(_scope(None, method="GET", path="/health"), [b""])
+    """The cap reads the empty body before the route answers, so the response starts
+    after the final body message and the wrapper leaves it alone."""
+    status, response, server = _through_app(_scope(None, method="GET", path="/health"), [b""])
     assert status == 200
     assert json.loads(response)["model_loaded"] is False
+    assert all(name != b"connection" for name, _ in _response_headers(server))
 
 
 # --- the middleware around a stub app ------------------------------------------------
@@ -413,4 +447,168 @@ def test_a_non_http_scope_passes_through_untouched() -> None:
 
     scope = {"type": "lifespan", "asgi": {"version": "3.0"}}
     asyncio.run(api_main.BodySizeLimitMiddleware(app, max_body_bytes=1)(scope, receive, send))
+    assert seen == [(scope, receive, send)]
+
+
+# --- the outermost wrapper around a stub app -----------------------------------------
+
+
+def _final(body: bytes = b"") -> dict[str, Any]:
+    return {"type": "http.request", "body": body, "more_body": False}
+
+
+def _partial(body: bytes = b"x") -> dict[str, Any]:
+    return {"type": "http.request", "body": body, "more_body": True}
+
+
+def _answering_after(
+    reads: int, headers: list[tuple[bytes, bytes]] | None = None
+) -> tuple[Any, list[MutableMapping[str, Any]], list[MutableMapping[str, Any]]]:
+    """A stub app that calls receive() `reads` times and then streams a response in two
+    body messages. Returns it with the list of messages it sent and the list it read."""
+    sent: list[MutableMapping[str, Any]] = []
+    read: list[MutableMapping[str, Any]] = []
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        for _ in range(reads):
+            read.append(await receive())
+        for message in (
+            {"type": "http.response.start", "status": 200, "headers": list(headers or [])},
+            {"type": "http.response.body", "body": b"a", "more_body": True},
+            {"type": "http.response.body", "body": b"b", "more_body": False},
+        ):
+            sent.append(message)
+            await send(message)
+
+    return app, sent, read
+
+
+def _wrapped(app: Any, incoming: list[dict[str, Any]]) -> list[MutableMapping[str, Any]]:
+    """Runs CloseOnUnreadBodyMiddleware around `app`. receive() hands out `incoming` in
+    order, then http.disconnect; returns every message that reached the server."""
+    queue = list(incoming)
+    out: list[MutableMapping[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        return queue.pop(0) if queue else {"type": "http.disconnect"}
+
+    async def send(message: MutableMapping[str, Any]) -> None:
+        out.append(message)
+
+    asyncio.run(api_main.CloseOnUnreadBodyMiddleware(app)(_scope(None), receive, send))
+    return out
+
+
+@pytest.mark.parametrize(
+    ("reads", "incoming"),
+    [(0, [_final(b"x")]), (1, [_partial(), _final()]), (2, [_partial(), _partial(), _final()])],
+    ids=["nothing-read", "first-of-two-read", "two-of-three-read"],
+)
+def test_the_wrapper_closes_a_response_started_before_the_final_body_message(
+    reads: int, incoming: list[dict[str, Any]]
+) -> None:
+    app, sent, _ = _answering_after(reads)
+    out = _wrapped(app, incoming)
+    assert out[0]["headers"] == [(b"connection", b"close")]
+    assert {k: v for k, v in out[0].items() if k != "headers"} == {
+        "type": "http.response.start",
+        "status": 200,
+    }
+    assert sent[0]["headers"] == [], "the app's own message must not be changed in place"
+    assert out[1:] == sent[1:]
+    assert all(a is b for a, b in zip(out[1:], sent[1:], strict=True)), "body passed through"
+
+
+@pytest.mark.parametrize(
+    ("reads", "incoming"),
+    [(1, [_final(b"x")]), (2, [_partial(), _final()]), (1, [_final()])],
+    ids=["one-message-body", "two-message-body", "empty-body"],
+)
+def test_the_wrapper_leaves_a_response_after_the_whole_body_alone(
+    reads: int, incoming: list[dict[str, Any]]
+) -> None:
+    """Keep-alive is the server's to decide for every response that follows the body."""
+    app, sent, _ = _answering_after(reads)
+    out = _wrapped(app, incoming)
+    assert len(out) == len(sent) == 3
+    assert all(a is b for a, b in zip(out, sent, strict=True))
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        [(b"connection", b"close")],
+        [(b"Connection", b"Close")],
+        [(b"connection", b"keep-alive, close")],
+        [(b"content-length", b"1"), (b"connection", b"close")],
+    ],
+    ids=["close", "mixed-case", "close-among-tokens", "close-after-another-header"],
+)
+def test_the_wrapper_never_adds_a_second_close(headers: list[tuple[bytes, bytes]]) -> None:
+    app, sent, _ = _answering_after(0, headers)
+    out = _wrapped(app, [_final(b"x")])
+    assert out[0] is sent[0]
+    assert out[0]["headers"] == headers
+
+
+def test_the_wrapper_adds_close_beside_another_connection_token() -> None:
+    """A Connection header without the close token does not stop the close: the server
+    reads every Connection header, so close is added as one more."""
+    app, _, _ = _answering_after(0, [(b"connection", b"keep-alive")])
+    out = _wrapped(app, [_final(b"x")])
+    assert out[0]["headers"] == [(b"connection", b"keep-alive"), (b"connection", b"close")]
+
+
+def test_the_wrapper_hands_the_app_the_servers_messages_unchanged() -> None:
+    incoming = [_partial(b"ab"), _final(b"cd")]
+    app, _, read = _answering_after(2)
+    _wrapped(app, incoming)
+    assert len(read) == 2
+    assert all(a is b for a, b in zip(read, incoming, strict=True))
+
+
+def test_the_wrapper_passes_messages_other_than_the_start_through() -> None:
+    """Only http.response.start is ever changed. Any other message type, such as one an
+    ASGI extension defines, reaches the server as the same object, before or after it."""
+    other = {"type": "http.response.not_a_start", "status": 103, "headers": []}
+    trailers = {"type": "http.response.trailers", "headers": [], "more_trailers": False}
+    sent: list[MutableMapping[str, Any]] = []
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        for message in (
+            other,
+            {"type": "http.response.start", "status": 200, "headers": [], "trailers": True},
+            {"type": "http.response.body", "body": b"a", "more_body": False},
+            trailers,
+        ):
+            sent.append(message)
+            await send(message)
+
+    out = _wrapped(app, [_final(b"x")])
+    assert out[0] is other
+    assert out[1] == {
+        "type": "http.response.start",
+        "status": 200,
+        "headers": [(b"connection", b"close")],
+        "trailers": True,
+    }
+    assert out[2] is sent[2]
+    assert out[3] is trailers
+
+
+@pytest.mark.parametrize("scope_type", ["lifespan", "websocket"])
+def test_the_wrapper_passes_non_http_scopes_through_untouched(scope_type: str) -> None:
+    seen: list[tuple[Any, Any, Any]] = []
+
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        seen.append((scope, receive, send))
+
+    async def receive() -> dict[str, Any]:
+        raise AssertionError("the wrapper must not read a non-http scope")
+
+    async def send(message: Any) -> None:
+        raise AssertionError("the wrapper must not answer a non-http scope")
+
+    scope = {"type": scope_type, "asgi": {"version": "3.0"}}
+    asyncio.run(api_main.CloseOnUnreadBodyMiddleware(app)(scope, receive, send))
     assert seen == [(scope, receive, send)]

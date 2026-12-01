@@ -24,6 +24,8 @@ Security
 - A request whose Host header is not on _ALLOWED_HOSTS gets 400 (DNS rebinding).
 - A request body over _MAX_REQUEST_BODY_BYTES gets 413 with Connection: close, so the
   server closes the connection once the 413 is sent instead of reading on.
+- Any response that starts before the request body has been received in full, the Host
+  check's 400 included, carries Connection: close for the same reason.
 
 Performance
 -----------
@@ -504,11 +506,14 @@ _ASGIApp = Callable[[_ASGIScope, _ASGIReceive, _ASGISend], Awaitable[None]]
 async def _send_plain_text(send: _ASGISend, status_code: int, text: str) -> None:
     """Sends a refusal that closes the connection.
 
-    Every caller answers before the request body has been read in full. On a
-    keep-alive connection uvicorn otherwise goes on reading and discarding
-    whatever body the client still sends, with no limit; given Connection: close,
-    it closes the connection once the response is sent. A client still uploading
-    may then see the connection reset instead of reading the response.
+    Every caller answers before the request body has been read in full, or on its
+    final chunk. On a keep-alive connection uvicorn otherwise goes on reading and
+    discarding whatever body the client still sends, with no limit; given
+    Connection: close, it closes the connection once the response is sent. A
+    client still uploading may then see the connection reset instead of reading
+    the response. CloseOnUnreadBodyMiddleware would add the header to most of
+    these refusals anyway, but not to a 413 sent on the final chunk, which has by
+    then been received; the header is set here so every refusal carries it.
     """
     body = text.encode("ascii")
     await send(
@@ -586,6 +591,56 @@ class BodySizeLimitMiddleware:
         return f"Request body is larger than {self.max_body_bytes} bytes"
 
 
+def _says_close(headers: list[Any]) -> bool:
+    """True if a Connection header among `headers` already carries the close token."""
+    for name, value in headers:
+        if bytes(name).lower() == b"connection":
+            if b"close" in (token.strip().lower() for token in bytes(value).split(b",")):
+                return True
+    return False
+
+
+class CloseOnUnreadBodyMiddleware:
+    """Adds Connection: close to a response that starts before the request body has
+    been received in full.
+
+    On a keep-alive connection uvicorn goes on reading and discarding whatever body
+    the client still sends after such a response, with no limit; given Connection:
+    close, it closes the connection once the response is sent. "Received in full"
+    means the server has handed over the request's final http.request message
+    (more_body false), so a response sent before that closes even a request that
+    had no body. Nothing else changes: a response that starts after that message, a
+    start whose Connection header already says close, every message other than
+    http.response.start, and every scope other than http pass through as they are.
+    """
+
+    def __init__(self, app: _ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: _ASGIScope, receive: _ASGIReceive, send: _ASGISend) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        body_received = False
+
+        async def tracking_receive() -> _ASGIMessage:
+            nonlocal body_received
+            message = await receive()
+            if message["type"] == "http.request" and not message.get("more_body", False):
+                body_received = True
+            return message
+
+        async def closing_send(message: _ASGIMessage) -> None:
+            if message["type"] == "http.response.start" and not body_received:
+                headers = list(message.get("headers", []))
+                if not _says_close(headers):
+                    message = {**message, "headers": [*headers, (b"connection", b"close")]}
+            await send(message)
+
+        await self.app(scope, tracking_receive, closing_send)
+
+
 # ---------------------------------------------------------------------------
 # App
 # ---------------------------------------------------------------------------
@@ -605,8 +660,8 @@ app = FastAPI(
 # middleware outside those already added, so the Host check below runs first.
 # A foreign Host gets 400 before the app reads any of its body, whatever its
 # size, and only a loopback Host's body is counted here. That 400 is
-# Starlette's and does not close the connection, so on keep-alive uvicorn goes
-# on reading and discarding whatever body the client still sends.
+# Starlette's and sets no Connection header; CloseOnUnreadBodyMiddleware, added
+# last below, closes the connection after it.
 app.add_middleware(BodySizeLimitMiddleware, max_body_bytes=_MAX_REQUEST_BODY_BYTES)
 
 # Host header allow-list (DNS rebinding). Binding to 127.0.0.1 keeps other
@@ -636,6 +691,12 @@ app.add_middleware(BodySizeLimitMiddleware, max_body_bytes=_MAX_REQUEST_BODY_BYT
 # add its name here in the change that adds the call.
 _ALLOWED_HOSTS = ("localhost", "127.0.0.1")
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(_ALLOWED_HOSTS))
+
+# Added last, so it is the outermost of the three and sees every response the
+# Host check and the cap send. Without it, after the Host check's 400 to a
+# foreign Host, uvicorn kept a keep-alive connection open and read and
+# discarded whatever body the client went on sending, without limit.
+app.add_middleware(CloseOnUnreadBodyMiddleware)
 
 
 @app.get("/health", tags=["Operations"])
