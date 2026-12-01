@@ -18,7 +18,9 @@ Each discovery rule here was read from the tool, at the version this repository 
   of the workflow through a parser declaring bandit's options, and the value bandit
   would use is compared whole - see `bandit_exclusions` - as is every other option on
   that line, since `--exit-zero`, `-s` or `-c` silences the job with `-x` untouched -
-  see `bandit_command_differences`.
+  see `bandit_command_differences`. A line counts as running bandit only when `bandit`
+  is its command word, and the step, its job and the workflow may carry no key outside
+  a stated set - see `bandit_step_guards`, which also names what it does not read.
 * pytest 9.1.1, `locate_config` and `load_config_dict_from_file` in
   _pytest/config/findpaths.py: starting at each argument (tests/ for CI's
   `python -m pytest tests/`) and moving up through its parents, the first directory
@@ -105,7 +107,7 @@ import tomllib
 import warnings
 from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 import pytest
 import yaml
@@ -435,10 +437,10 @@ def bandit_exclusions(workflow: str) -> list[str | None]:
     The workflow is loaded as YAML, so a `run:` value folded over several lines is one
     command, as GitHub runs it. Each script is then split the way bash splits it: a
     line ending in a backslash joins the next, and words break at spaces and tabs. A
-    line holding the word `bandit` is a bandit command, and the words after it go
-    through `_bandit_parser`, so the value is the one bandit ends up with - the last
-    exclusion given, in any spelling its parser accepts - or None where none is given
-    and bandit's built-in default applies.
+    line whose first word, its command word, is `bandit` is a bandit command, and the
+    words after it go through `_bandit_parser`, so the value is the one bandit ends up
+    with - the last exclusion given, in any spelling its parser accepts - or None where
+    none is given and bandit's built-in default applies.
 
     Returned so a caller can compare for EQUALITY. A substring test cannot: a WIDENED
     argument such as `-x ./tests/,./build/,./src/,./scripts/` CONTAINS the expected
@@ -448,26 +450,50 @@ def bandit_exclusions(workflow: str) -> list[str | None]:
     Fails closed. A bandit line with a word that is not a `PLAIN_SHELL_WORD` (a quote,
     a backslash, `$`, a backtick, `#`, `;`, `&`, `|`, a redirection, a glob or a brace)
     raises ValueError rather than guess what the shell passes on, and so does a command
-    line bandit's parser would refuse. A bandit run this cannot see - from a script
-    file, from an action, or by a path such as `.venv/bin/bandit` - yields no value,
-    which is not the pinned one.
+    line bandit's parser would refuse, and so does a line holding the word `bandit`
+    anywhere but first. A bandit run this cannot see - from a script file, from an
+    action, or by a path such as `.venv/bin/bandit` - yields no value, which is not the
+    pinned one.
 
     Only the exclusion is returned here. bandit's other options are compared by
-    `bandit_command_differences`, and the step's and job's `continue-on-error` by
-    `bandit_step_failure_policy`; the rest of the step (its `shell` and `if`) is not.
+    `bandit_command_differences`, the step's and job's `continue-on-error` by
+    `bandit_step_failure_policy`, and the rest of the step, its job and the workflow,
+    as far as any of it is read, by `bandit_step_guards`.
     """
     return [args.exclude for args in bandit_commands(workflow)]
 
 
+def _logical_lines(script: str) -> list[str]:
+    """The non-blank lines of one `run:` script as bash reads them, a line ending in a
+    backslash joined to the next, each stripped of spaces and tabs."""
+    lines = (line.strip(" \t") for line in script.replace("\\\n", "").split("\n"))
+    return [line for line in lines if line]
+
+
 def _bandit_command_lines(script: str) -> Iterator[list[str]]:
-    """The words after `bandit` on each bandit command line of one `run:` script."""
-    for line in script.replace("\\\n", "").split("\n"):
-        words = re.split(r"[ \t]+", line.strip(" \t"))
+    """The words after `bandit` on each line of one `run:` script that runs bandit.
+
+    A line runs bandit when `bandit` is its command word, its first word. A line that
+    holds the word anywhere else raises ValueError rather than being skipped or read
+    as a run: `echo bandit ...` and `true bandit ...` run no scan, and a word before it
+    such as an assignment, `env`, `sudo` or `timeout` can change how, or whether,
+    bandit runs. `python -m bandit` and `python3 -m bandit` are refused too, though they do
+    run bandit: `-m` puts the working directory first on sys.path, so a `bandit`
+    package added at the root of the checkout would run in place of the installed one.
+    Measured 2026-12-01 with bandit 1.9.4 on CPython 3.11.15, over a planted B307: from
+    a directory holding `bandit/__main__.py`, `python -m bandit -r planted.py -ll` ran
+    that file and exited 0, while bandit's entry point, run from a script in another
+    directory as a POSIX console script runs, reported B307 and exited 1.
+    """
+    for line in _logical_lines(script):
+        words = re.split(r"[ \t]+", line)
         if "bandit" not in words:
             continue
         if not all(PLAIN_SHELL_WORD.fullmatch(word) for word in words):
             raise ValueError(f"a bandit command line the shell would rewrite: {line!r}")
-        yield words[words.index("bandit") + 1 :]
+        if words[0] != "bandit":
+            raise ValueError(f"a line naming bandit, not as its command: {line!r}")
+        yield words[1:]
 
 
 def bandit_commands(workflow: str) -> list[argparse.Namespace]:
@@ -513,7 +539,21 @@ def bandit_command_differences(workflow: str) -> list[dict[str, tuple[object, ob
     ]
 
 
-# Separate from the command line: whether GitHub lets the bandit step fail at all.
+def _bandit_steps(
+    workflow: str,
+) -> Iterator[tuple[dict[str, Any], str, dict[str, Any], dict[str, Any]]]:
+    """(the loaded workflow, job id, job, step) for each step whose `run:` holds a
+    bandit command."""
+    loaded = yaml.safe_load(workflow)
+    for job_id, job in loaded["jobs"].items():
+        for step in job.get("steps", []):
+            run = step.get("run")
+            if isinstance(run, str) and list(_bandit_command_lines(run)):
+                yield loaded, job_id, job, step
+
+
+# Separate from the command line: the step's and its job's `continue-on-error`, which
+# let a failed scan pass. What else around the step is read is in `bandit_step_guards`.
 def bandit_step_failure_policy(workflow: str) -> list[tuple[str, object, object]]:
     """For each step whose `run:` holds a bandit command: its job's id, then the job's
     and the step's `continue-on-error`, False where unset.
@@ -523,18 +563,72 @@ def bandit_step_failure_policy(workflow: str) -> list[tuple[str, object, object]
     scan as `--exit-zero` would, without touching the command line. The job's own key is
     refused too. Compared as values, so an expression such as `${{ always() }}` differs.
     """
-    found: list[tuple[str, object, object]] = []
-    for job_id, job in yaml.safe_load(workflow)["jobs"].items():
-        for step in job.get("steps", []):
-            run = step.get("run")
-            if isinstance(run, str) and list(_bandit_command_lines(run)):
-                found.append(
-                    (
-                        job_id,
-                        job.get("continue-on-error", False),
-                        step.get("continue-on-error", False),
-                    )
-                )
+    return [
+        (job_id, job.get("continue-on-error", False), step.get("continue-on-error", False))
+        for _, job_id, job, step in _bandit_steps(workflow)
+    ]
+
+
+# The keys `bandit_step_guards` lets the bandit step and its job carry. The step's
+# `continue-on-error` and the job's are read by `bandit_step_failure_policy`. The job
+# may carry the keys security.yml's bandit job carries, and `permissions`, which only
+# scopes the job's token.
+BANDIT_STEP_KEYS = ("name", "run", "continue-on-error")
+BANDIT_JOB_KEYS = (
+    "name",
+    "runs-on",
+    "timeout-minutes",
+    "steps",
+    "continue-on-error",
+    "permissions",
+)
+# The workflow keys that reach every job's steps.
+WORKFLOW_STEP_KEYS = ("defaults", "env")
+
+
+def bandit_step_guards(workflow: str) -> list[dict[str, object]]:
+    """For each step whose `run:` holds a bandit command, every key of the step, its
+    job or the workflow outside the sets below, as {"step <key>" or "job <key>" or
+    "workflow <key>": value}, plus {"run": [its lines]} where the script is more than
+    one line.
+
+    An empty dict is a step that runs its one bandit line, at the root of the checkout,
+    under the runner's default shell, with nothing the workflow file adds to its
+    environment. That is a stated policy, read by key and not by value, so
+    `if: ${{ always() }}` is reported as `if: false` is:
+
+    * The script is the bandit line alone. Under GitHub's default
+      `bash --noprofile --norc -eo pipefail {0}`, `set +e` before it and any command
+      after it make the step exit 0 when bandit exits 1, and a heredoc prints the line
+      without running it. A command after it, with no `set +e`, is harmless under `-e`,
+      which stops at bandit's exit 1, and is refused all the same: the rule is one
+      line, not a list of bad ones.
+    * The step carries no key outside BANDIT_STEP_KEYS. `if` can skip it,
+      `working-directory` moves `bandit -r .` off the root, `shell` replaces the program
+      that runs the script, and `env` can set BASH_ENV, a file bash runs first.
+    * The job carries no key outside BANDIT_JOB_KEYS. `if` and `needs` can skip it,
+      `defaults` sets the step's shell and working directory, `env` its environment,
+      and `container` where it runs.
+    * The workflow sets neither key in WORKFLOW_STEP_KEYS.
+
+    Measured 2026-12-01 with GNU bash 5.3.15 under that argv, with a stand-in `bandit`
+    that exits 1: the one-line script exits 1; with `echo done` after it, 1; with
+    `set +e` before it and `true` after it, 0; inside a heredoc, 0; with BASH_ENV
+    naming a file that defines a function `bandit`, 0.
+
+    Not read: the workflow's triggers, `runs-on`, and the job's earlier steps - what
+    they install as `bandit`, and what they write to $GITHUB_ENV or $GITHUB_PATH.
+    """
+    found: list[dict[str, object]] = []
+    for loaded, _, job, step in _bandit_steps(workflow):
+        guards: dict[str, object] = {}
+        lines = _logical_lines(step["run"])
+        if len(lines) != 1:
+            guards["run"] = lines
+        guards.update({f"step {k}": v for k, v in step.items() if k not in BANDIT_STEP_KEYS})
+        guards.update({f"job {k}": v for k, v in job.items() if k not in BANDIT_JOB_KEYS})
+        guards.update({f"workflow {k}": loaded[k] for k in WORKFLOW_STEP_KEYS if k in loaded})
+        found.append(guards)
     return found
 
 
@@ -846,6 +940,16 @@ def test_neither_the_bandit_step_nor_its_job_continues_on_error() -> None:
     assert policy == [("bandit", False, False)], (
         "expected one bandit step, in job `bandit`, with continue-on-error unset or false "
         f"on both the job and the step; found (job, job's, step's): {policy}"
+    )
+
+
+def test_nothing_around_the_bandit_step_skips_it_or_rewrites_its_script() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
+    guards = bandit_step_guards(workflow)
+    assert guards == [{}], (
+        "expected one bandit step whose run: is the bandit line alone, carrying no key but "
+        "name, run and continue-on-error, in a job and a workflow that set nothing "
+        f"`bandit_step_guards` reports; found, per bandit step: {guards}"
     )
 
 
@@ -1288,6 +1392,133 @@ def test_bandit_failure_policy_check_reads_continue_on_error_on_step_and_job(
     assert bandit_exclusions(workflow) == [BANDIT_EXCLUDE_LIST]
     assert bandit_command_differences(workflow) == [{}]
     assert bandit_step_failure_policy(workflow) == expected
+
+
+# Plants on a copy of the live security.yml. Each anchor is a line, or two, of its
+# bandit job, and must occur in the file exactly once.
+BANDIT_RUN_LINE = f"        run: {PINNED_BANDIT_COMMAND}\n"
+BANDIT_STEP_NAME = "      - name: Run Bandit\n"
+BANDIT_JOB_HEADER = "  bandit:\n    name: Bandit Security Scan\n"
+WORKFLOW_JOBS = "\njobs:\n"
+NOT_THE_COMMAND = "not as its command"
+
+
+def _planted(anchor: str, replacement: str) -> str:
+    live = (ROOT / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
+    assert live.count(anchor) == 1, f"plant anchor not found once in security.yml: {anchor!r}"
+    return live.replace(anchor, replacement)
+
+
+# The bandit step's line with a word before `bandit`. Until 2026-12-01 every live check
+# passed each of these, reading the words after `bandit` wherever it stood, while
+# `echo` and `true` run no scan at all. Why the rest are refused is in
+# `_bandit_command_lines`.
+NOT_A_BANDIT_RUN = [
+    pytest.param(f"echo {PINNED_BANDIT_COMMAND}", id="echo"),
+    pytest.param(f"true {PINNED_BANDIT_COMMAND}", id="true"),
+    pytest.param(f"python -m {PINNED_BANDIT_COMMAND}", id="python_m"),
+    pytest.param(f"python3 -m {PINNED_BANDIT_COMMAND}", id="python3_m"),
+    pytest.param(f"PYTHONPATH=. {PINNED_BANDIT_COMMAND}", id="assignment_prefix"),
+]
+
+
+@pytest.mark.parametrize("line", NOT_A_BANDIT_RUN)
+def test_bandit_checks_refuse_a_line_naming_bandit_but_not_as_its_command(line: str) -> None:
+    workflow = _planted(BANDIT_RUN_LINE, f"        run: {line}\n")
+    for check in (bandit_exclusions, bandit_command_differences, bandit_step_failure_policy):
+        with pytest.raises(ValueError, match=NOT_THE_COMMAND):
+            check(workflow)
+    with pytest.raises(ValueError, match=NOT_THE_COMMAND):
+        bandit_step_guards(workflow)
+
+
+# Plants that keep the pinned command line, and continue-on-error unset, so every
+# check before `bandit_step_guards` passes them. Until 2026-12-01 every live check
+# passed each of these. All but `line_after` can skip the scan, move it off the root,
+# run the script under another program or environment, or exit 0 over a failed scan;
+# `line_after` cannot under the default `bash -e`, and is refused because the rule is
+# the bandit line alone (see `bandit_step_guards`).
+STEP_GUARD_PLANTS = [
+    pytest.param(
+        BANDIT_STEP_NAME,
+        f"{BANDIT_STEP_NAME}        if: false\n",
+        {"step if": False},
+        id="step_if",
+    ),
+    pytest.param(
+        BANDIT_JOB_HEADER,
+        f"{BANDIT_JOB_HEADER}    if: false\n",
+        {"job if": False},
+        id="job_if",
+    ),
+    pytest.param(
+        BANDIT_STEP_NAME,
+        f"{BANDIT_STEP_NAME}        working-directory: tests\n",
+        {"step working-directory": "tests"},
+        id="step_working_directory",
+    ),
+    # GitHub's custom-shell form: a command, then {0} where the script's path goes.
+    pytest.param(
+        BANDIT_STEP_NAME,
+        f"{BANDIT_STEP_NAME}        shell: true {{0}}\n",
+        {"step shell": "true {0}"},
+        id="step_shell",
+    ),
+    pytest.param(
+        BANDIT_STEP_NAME,
+        f"{BANDIT_STEP_NAME}        env:\n          BASH_ENV: ./x.sh\n",
+        {"step env": {"BASH_ENV": "./x.sh"}},
+        id="step_env",
+    ),
+    pytest.param(
+        BANDIT_JOB_HEADER,
+        f"{BANDIT_JOB_HEADER}    defaults:\n      run:\n        working-directory: tests\n",
+        {"job defaults": {"run": {"working-directory": "tests"}}},
+        id="job_defaults",
+    ),
+    pytest.param(
+        WORKFLOW_JOBS,
+        f"\ndefaults:\n  run:\n    working-directory: tests\n{WORKFLOW_JOBS}",
+        {"workflow defaults": {"run": {"working-directory": "tests"}}},
+        id="workflow_defaults",
+    ),
+    pytest.param(
+        WORKFLOW_JOBS,
+        f"\nenv:\n  BASH_ENV: ./x.sh\n{WORKFLOW_JOBS}",
+        {"workflow env": {"BASH_ENV": "./x.sh"}},
+        id="workflow_env",
+    ),
+    pytest.param(
+        BANDIT_RUN_LINE,
+        f"        run: |\n          set +e\n          {PINNED_BANDIT_COMMAND}\n          true\n",
+        {"run": ["set +e", PINNED_BANDIT_COMMAND, "true"]},
+        id="set_plus_e",
+    ),
+    pytest.param(
+        BANDIT_RUN_LINE,
+        f"        run: |\n          {PINNED_BANDIT_COMMAND}\n          echo done\n",
+        {"run": [PINNED_BANDIT_COMMAND, "echo done"]},
+        id="line_after",
+    ),
+    # bash reads the bandit line as text for `cat` to print, and never runs it.
+    pytest.param(
+        BANDIT_RUN_LINE,
+        f"        run: |\n          cat <<EOF\n          {PINNED_BANDIT_COMMAND}\n          EOF\n",
+        {"run": ["cat <<EOF", PINNED_BANDIT_COMMAND, "EOF"]},
+        id="heredoc",
+    ),
+]
+
+
+@pytest.mark.parametrize(("anchor", "replacement", "expected"), STEP_GUARD_PLANTS)
+def test_bandit_step_guard_check_names_what_the_other_checks_pass(
+    anchor: str, replacement: str, expected: dict[str, object]
+) -> None:
+    workflow = _planted(anchor, replacement)
+    assert bandit_exclusions(workflow) == [BANDIT_EXCLUDE_LIST]
+    assert bandit_command_differences(workflow) == [{}]
+    assert bandit_step_failure_policy(workflow) == [("bandit", False, False)]
+    assert bandit_step_guards(workflow) == [expected]
 
 
 def test_unscanned_tree_check_flags_files_tracked_there() -> None:
