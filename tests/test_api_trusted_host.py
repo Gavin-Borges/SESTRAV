@@ -128,7 +128,9 @@ def test_a_foreign_host_gets_400(host: str) -> None:
 
 
 def test_a_request_with_no_host_header_gets_400() -> None:
-    """uvicorn's h11 parser already refuses this; the app does not rely on that."""
+    """uvicorn's h11 parser refuses an HTTP/1.1 request with no Host before the app
+    sees it, but an HTTP/1.0 request may leave Host out and does reach the app, which
+    then answers this 400 itself."""
     status, body = _asgi_request("GET", "/health", None)
     assert status == 400
     assert body == REJECTED_BODY
