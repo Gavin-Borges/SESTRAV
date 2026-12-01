@@ -17,6 +17,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **The guard against untargeted bandit suppressions now also refuses three forms that
+  name a test but that bandit reads as a blanket: `# nosecurity`, an id bandit does not
+  know such as `# nosec B999`, and a comma-joined run such as `# nosec B602,B999`.**
+  Bandit finds a suppression with a regex that has no word boundary after `nosec`, drops
+  any id it does not know with only a logged warning, and keeps only the last id of a
+  comma-joined run, so each of the three resolves to the empty set, which bandit reads as
+  "skip every test on this line" (measured 2026-11-30 (UTC) with bandit 1.9.4's own
+  parser). `tests/test_no_untargeted_nosec.py` accepted all three. It now reads each
+  comment with bandit's two regexes, copied verbatim from bandit 1.9.4, against a frozen
+  copy of bandit 1.9.4's 76 test ids, and accepts a comment only when it names at least
+  one id and bandit reads every id it names, so `# nosec B602,B603`, which suppresses
+  B603 alone, is refused too. Bandit also reads a word after the ids as a test name when
+  it is one, so `# nosec B602 exec_used` suppresses B102 as well; the test therefore also
+  freezes bandit 1.9.4's test names with the id each resolves to, and refuses a comment
+  unless bandit reads exactly the ids it names. Both frozen copies work without bandit,
+  as in CI's test job, which does not install it. Where bandit 1.9.4 is installed, the
+  test also compares the copied regexes, the frozen ids and names, and its reading of
+  each planted form with bandit's own, and runs bandit's parser on every scanned
+  suppression. A check that never skips requires the frozen version to equal the bandit
+  pin in `environments/requirements-security.txt`, so a bandit bump fails the suite until
+  the ids and names are regenerated, with the command in the failure message. The scan
+  covers `*.pyw` as well as `*.py`, bandit's default include. All 44 suppressions in the
+  scanned tree pass unchanged.
 - **A new test fails if any tracked content would be stored through Git LFS (security sweep
   finding N-09).** Git LFS commits a small pointer in place of a file and keeps the content
   elsewhere, so a gate that reads the committed blob, such as the diff-based path scan in
