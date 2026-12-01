@@ -1083,6 +1083,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   it, which is why the fallback was load-bearing.
 
 ### Changed
+- **The locks move packaging to 26.4: from 26.3 in `requirements.txt`,
+  `environments/requirements-api.txt` and `environments/requirements-demo.txt`, and from 26.2
+  in `environments/requirements-ci-build.txt`, `environments/requirements-pip-audit.txt` and
+  `environments/requirements-semgrep.txt`.** This is the bump of Dependabot's #855,
+  recompiled with `tools/update_dependencies.py --target packaging` in every managed spec,
+  because Dependabot's own `requirements.txt` pinned `cuda-toolkit` with extras, which pip
+  refuses in a constraints file, and dropped the setuptools 84.2.1 pin that
+  `requirements.in` carries. packaging is a transitive pin in all six locks, so no `.in`
+  file changes, and each lock changes only in its packaging version and hashes.
+  `environments/requirements.lock` and `environments/requirements-ci.txt` stay at 25.0,
+  because snakemake-interface-common 1.23.0, pinned in both, declares `packaging<26.0`;
+  `environments/requirements-ci-pytest-cov.txt` and the hand-curated
+  `environments/requirements-ci-render.txt` pin 25.0 to match
+  `environments/requirements-ci.txt`. `docs/sbom.json` and `docs/DEPENDENCY_LICENSES.md`
+  report the production lock's packaging 25.0 and are unchanged.
 - **The locks move fastapi from 0.163.2 to 0.165.0, starlette from 1.3.1 to 1.10.0, pyyaml
   to 6.0.4, threadpoolctl to 3.8.0, setuptools to 84.2.1, pytest to 9.2.0 and hypothesis to
   6.170.17, and `SECURITY.md`'s anyio risk acceptance (GHSA-g36m-r6gw-cj73) records a
