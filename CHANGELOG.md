@@ -17,6 +17,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **A new test fails if any tracked content would be stored through Git LFS (security sweep
+  finding N-09).** Git LFS commits a small pointer in place of a file and keeps the content
+  elsewhere, so a gate that reads the committed blob, such as the diff-based path scan in
+  `pii_scan.yml`, would see only the pointer. Nothing here uses LFS: the root
+  `.gitattributes` is the only tracked one and assigns no `filter=lfs` (its one mention of
+  "lfs" is the word "CRLFs" in a comment), git resolves no `filter` attribute for any
+  tracked file, and no tracked blob is a pointer. The guard is cheap to trip: measured in a
+  throwaway repository on a workstation where git-lfs is installed and its filter
+  configured, staging a `.gitattributes` holding `*.bin filter=lfs` together with a `.bin`
+  file stored the file as a pointer. `tests/test_no_git_lfs_content.py` reads each tracked
+  `.gitattributes` for a `filter=lfs` line outside a comment, asks `git check-attr` for the
+  `filter` attribute of every tracked path, which also follows a macro, and fails on any
+  tracked blob that starts with the LFS pointer line. In throwaway repositories, a control
+  holding a commented-out LFS rule and the pointer line inside a file gives no finding; a
+  `filter=lfs` rule in a root or a nested `.gitattributes`, or reached through a macro,
+  gives one finding in each attribute check; a pointer gives one in the blob check; and a
+  rule matching no tracked file is seen by the line check alone.
 - **`docs/pipeline/dag.svg` is now stored as UTF-8, and a new test fails if any tracked file
   is stored as UTF-16 or UTF-32 text (security sweep findings SCR-03 and S76-30).** The
   pipeline diagram was ASCII-only text written as UTF-16LE with no byte-order mark, under an
