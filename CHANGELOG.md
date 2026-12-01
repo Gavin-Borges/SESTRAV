@@ -27,15 +27,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `/health`, `/model-card` and `/openapi.json`. That a browser completes such an attack
   was not measured. A rebound request still carries the page's own hostname, so the app
   now runs Starlette's `TrustedHostMiddleware`, through fastapi's re-export, allowing
-  those two names with any port; the same server then answered 400 to that Host on those
-  three routes and on `POST /score`. Every Host the repository sends to a running API is
+  those two names with or without a port; the same server then answered 400 to that Host
+  on those three routes and on `POST /score`. Every Host the repository sends to a running API is
   on the list: the Compose healthcheck probes `http://localhost:8000/ready` and README.md
   documents `http://localhost:8000`. Nothing calls the API by its Compose service name
   (the demo makes no HTTP call), so no override was added, and a caller on `sestrav_net`
   that used `api:8000` would get 400; README.md now says so, and that `0.0.0.0:8000` and
-  `[::1]:8000` get 400 too. The middleware matches the Host up to its first colon exactly
-  and case-sensitively, so it cannot allow an IPv6 literal such as `[::1]`; the service
-  listens on IPv4 only. `tests/test_api_trusted_host.py` drives the ASGI app with
+  `[::1]:8000` get 400 too. How the middleware matches changed with the starlette pin.
+  Starlette 1.3.1 matched the Host up to its first colon exactly and case-sensitively, so
+  it allowed `localhost:evil` and refused `LOCALHOST`, and could not allow an IPv6 literal.
+  Starlette 1.10.0, the version now locked, reads the Host as a name and an optional
+  all-digit port and compares the name lowercased, so it refuses `localhost:evil`,
+  `localhost:` and `localhost:8000:9` and allows `LOCALHOST` and `Localhost:8000`, as
+  measured on Linux with fastapi 0.165.0 and uvicorn 0.54.0; it would allow `[::1]` if
+  listed, but the service listens on IPv4 only, so it is not, and every other Host that
+  got 400 on 1.3.1 still does. `tests/test_api_trusted_host.py` drives the ASGI app with
   foreign, empty, missing and loopback Hosts, checks that the middleware is installed
   once with exactly those two names, and checks the Compose healthcheck's own Host.
   `docs/threat_model.md` gains row T9, and its section 1, its section 3 boundary row and

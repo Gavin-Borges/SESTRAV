@@ -619,10 +619,15 @@ app.add_middleware(BodySizeLimitMiddleware, max_body_bytes=_MAX_REQUEST_BODY_BYT
 # but the names a local client uses gets 400 here.
 #
 # Starlette's TrustedHostMiddleware (which fastapi.middleware.trustedhost
-# re-exports) compares the Host up to its first ":" exactly, so any port
-# passes, the match is case-sensitive and a missing Host gets 400. An IPv6
-# literal cannot be listed: "[::1]:8000" is cut to "[". The service listens on
-# IPv4 only (see __main__ below and docker-compose.yml's 127.0.0.1 port).
+# re-exports) reads the Host, in starlette 1.10.0, the locked version, as a
+# name and an optional all-digit port, lowercases the name and compares it
+# exactly with each listed name. So any all-digit port passes and so does
+# "LOCALHOST", while "localhost:evil", an empty or missing Host and any other
+# malformed one get 400. An IPv6 literal keeps its brackets and could be listed
+# as "[::1]"; it is not, because the service listens on IPv4 only (see
+# __main__ below and docker-compose.yml's 127.0.0.1 port). Starlette 1.3.1,
+# locked before, cut the Host at its first ":" and matched case-sensitively,
+# so it took "localhost:evil", refused "LOCALHOST" and could not list "[::1]".
 #
 # Every Host this repository sends to a running API is listed: the Compose
 # healthcheck probes http://localhost:8000/ready and README.md documents
