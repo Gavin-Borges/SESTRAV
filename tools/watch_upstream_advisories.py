@@ -212,8 +212,9 @@ range decides this, not the rule, since those two rules are tested before
 single-version-pin-unproven: against `= 2.0, < 3.0` patched `1.8.2, 1.7.4, 1.6.9`, the
 pin 1.7.0 reads below-range-patched-above-pin and 1.7.4 single-version-pin-unproven, and
 an acceptance hides neither. The cost is that an advisory mixing such an entry with the
-one that holds the pin cannot be cleared by acceptance alone, whichever rule that entry's
-row reads. Only one doubt is printed beside the IN_RANGE row, the strongest and the first
+one that holds the pin cannot be cleared by acceptance alone while that entry's row is
+UNDETERMINED or UNPARSABLE, whichever rule left it open. Only one doubt is printed beside
+the IN_RANGE row, the strongest and the first
 among equals, so with three or more entries the doubt printed may be another entry's, and
 an `= X` entry's doubt may be printed in place of another's: with entries `>= 1.0`,
 `not a range` and `= 2.0, < 3.0` patched `1.8.2, 1.7.4, 1.6.9`, the pin 1.7.0 prints the

@@ -1476,6 +1476,27 @@ def test_without_an_equals_clause_the_same_layout_is_still_answered(
     assert "UNDETERMINED 0 row(s)" in out
 
 
+def test_an_equals_clause_keeps_the_doubt_wherever_it_sits_in_the_range(tmp_path, capsys):
+    # F2 at 1.7.0 with `= X` as the range's LAST clause. Every range above puts it first,
+    # and two mutants of _answered_by_in_range, one reading only the first clause and one
+    # asking whether the range text starts with `=`, passed every other test here (an
+    # outside review, 2026-12-01, NIT-2). The below-range rule is one entry 1 answers, so
+    # only the `= X` clause keeps this row beside the accepted one.
+    rng, patched = "< 3.0, = 2.0", "1.8.2, 1.7.4, 1.6.9"
+    status, read = watch.classify(rng, patched, "1.7.0")
+    assert (status, watch.rule_name(read)) == ("UNDETERMINED", "below-range-patched-above-pin")
+    locks = write_tree(tmp_path, {"a.txt": ["six==1.7.0"]}, {"six": "o/r"},
+                       accepted=_acceptance(GHSA_A, "six", "a.txt"))
+    listing = [adv(GHSA_A, vuln("six", ">= 1.0"), vuln("six", rng, patched))]
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": listing})
+    assert code == 1, out
+    doubts = [line for line in out.splitlines() if line.startswith(f"UNDETERMINED {GHSA_A}")]
+    assert len(doubts) == 1, out
+    assert f'range="{rng}"' in doubts[0] and "rule=below-range-patched-above-pin" in doubts[0]
+    assert any(line.startswith(f"IN_RANGE     {GHSA_A}") and "ACCEPTED in 1 of 1" in line
+               for line in out.splitlines()), out
+
+
 # The layouts above with entry 2 read as `>= 2.0, != 2.1, < 3.0`, where it still leaves a
 # doubt, and the rule it reads. F2 at 1.7.4 is left out: it reads FIXED out-of-range there.
 _NOT_EQUAL_RANGE = ">= 2.0, != 2.1, < 3.0"
