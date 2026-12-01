@@ -20,7 +20,9 @@ Each discovery rule here was read from the tool, at the version this repository 
   that line, since `--exit-zero`, `-s` or `-c` silences the job with `-x` untouched -
   see `bandit_command_differences`. A line counts as running bandit only when `bandit`
   is its command word, and the step, its job and the workflow may carry no key outside
-  a stated set - see `bandit_step_guards`, which also names what it does not read.
+  a stated set - see `bandit_step_guards`, which also names what it does not read. No
+  job but the one that runs bandit may carry the required check's name, and that one
+  must - see `bandit_context_mismatches`.
 * pytest 9.1.1, `locate_config` and `load_config_dict_from_file` in
   _pytest/config/findpaths.py: starting at each argument (tests/ for CI's
   `python -m pytest tests/`) and moving up through its parents, the first directory
@@ -457,8 +459,9 @@ def bandit_exclusions(workflow: str) -> list[str | None]:
 
     Only the exclusion is returned here. bandit's other options are compared by
     `bandit_command_differences`, the step's and job's `continue-on-error` by
-    `bandit_step_failure_policy`, and the rest of the step, its job and the workflow,
-    as far as any of it is read, by `bandit_step_guards`.
+    `bandit_step_failure_policy`, the rest of the step, its job and the workflow, as
+    far as any of it is read, by `bandit_step_guards`, and the jobs' names by
+    `bandit_context_mismatches`.
     """
     return [args.exclude for args in bandit_commands(workflow)]
 
@@ -479,11 +482,12 @@ def _bandit_command_lines(script: str) -> Iterator[list[str]]:
     such as an assignment, `env`, `sudo` or `timeout` can change how, or whether,
     bandit runs. `python -m bandit` and `python3 -m bandit` are refused too, though they do
     run bandit: `-m` puts the working directory first on sys.path, so a `bandit`
-    package added at the root of the checkout would run in place of the installed one.
-    Measured 2026-12-01 with bandit 1.9.4 on CPython 3.11.15, over a planted B307: from
-    a directory holding `bandit/__main__.py`, `python -m bandit -r planted.py -ll` ran
-    that file and exited 0, while bandit's entry point, run from a script in another
-    directory as a POSIX console script runs, reported B307 and exited 1.
+    package, or a single `bandit.py` module, added at the root of the checkout would run
+    in place of the installed one. Measured 2026-12-01 with bandit 1.9.4 on CPython
+    3.11.15, over a planted B307: from a directory holding `bandit/__main__.py`, or one
+    holding only `bandit.py`, `python -m bandit -r planted.py -ll` ran that file and
+    exited 0, while bandit's entry point, run from a script in another directory as a
+    POSIX console script runs, reported B307 and exited 1.
     """
     for line in _logical_lines(script):
         words = re.split(r"[ \t]+", line)
@@ -616,8 +620,11 @@ def bandit_step_guards(workflow: str) -> list[dict[str, object]]:
     `set +e` before it and `true` after it, 0; inside a heredoc, 0; with BASH_ENV
     naming a file that defines a function `bandit`, 0.
 
-    Not read: the workflow's triggers, `runs-on`, and the job's earlier steps - what
-    they install as `bandit`, and what they write to $GITHUB_ENV or $GITHUB_PATH.
+    The job's `name`, which the required check matches, and the names of the
+    workflow's other jobs are read by `bandit_context_mismatches`. Not read: the
+    workflow's triggers, `runs-on`, the other jobs' keys but `name`, and the job's
+    earlier steps - what they install as `bandit`, and what they write to $GITHUB_ENV
+    or $GITHUB_PATH.
     """
     found: list[dict[str, object]] = []
     for loaded, _, job, step in _bandit_steps(workflow):
@@ -630,6 +637,38 @@ def bandit_step_guards(workflow: str) -> list[dict[str, object]]:
         guards.update({f"workflow {k}": loaded[k] for k in WORKFLOW_STEP_KEYS if k in loaded})
         found.append(guards)
     return found
+
+
+# The context of the required status check the bandit job reports, as
+# tools/apply_protection.sh lists it for ruleset 16846770.
+BANDIT_REQUIRED_CONTEXT = "Bandit Security Scan"
+
+
+def bandit_context_mismatches(workflow: str) -> dict[str, object]:
+    """Each job in `workflow` that breaks the rule below, as {job id: its `name`, or
+    None where unset}.
+
+    The required check is matched by the name its job reports, the job's `name` (see
+    the comment in security.yml naming `Bandit Security Scan`), not by what the job
+    runs. So a job that runs bandit must be named BANDIT_REQUIRED_CONTEXT exactly, and
+    no other job may carry that name, or a name holding `${{`, whose value is not read
+    here. An empty dict means every job that runs bandit carries the required check's
+    name and no other job carries it or `${{`. Measured 2026-12-01: without this, the
+    bandit job renamed and a job running `echo ok` given its name passed every other
+    check here.
+
+    Not read: the jobs of other workflow files, which can carry the same name.
+    """
+    bandit_jobs = {job_id for _, job_id, _, _ in _bandit_steps(workflow)}
+    mismatches: dict[str, object] = {}
+    for job_id, job in yaml.safe_load(workflow)["jobs"].items():
+        name = job.get("name")
+        if job_id in bandit_jobs:
+            if name != BANDIT_REQUIRED_CONTEXT:
+                mismatches[job_id] = name
+        elif name == BANDIT_REQUIRED_CONTEXT or "${{" in str(name):
+            mismatches[job_id] = name
+    return mismatches
 
 
 def tracked_in_unscanned_trees(paths: Iterable[str]) -> list[str]:
@@ -950,6 +989,16 @@ def test_nothing_around_the_bandit_step_skips_it_or_rewrites_its_script() -> Non
         "expected one bandit step whose run: is the bandit line alone, carrying no key but "
         "name, run and continue-on-error, in a job and a workflow that set nothing "
         f"`bandit_step_guards` reports; found, per bandit step: {guards}"
+    )
+
+
+def test_only_the_bandit_job_carries_the_required_checks_name() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
+    mismatches = bandit_context_mismatches(workflow)
+    assert mismatches == {}, (
+        f"expected the job that runs bandit to be named {BANDIT_REQUIRED_CONTEXT!r}, the "
+        "required check's context, and no other job to carry that name or an expression "
+        f"in its name; found, as job id: name: {mismatches}"
     )
 
 
@@ -1428,8 +1477,9 @@ def test_bandit_checks_refuse_a_line_naming_bandit_but_not_as_its_command(line: 
     for check in (bandit_exclusions, bandit_command_differences, bandit_step_failure_policy):
         with pytest.raises(ValueError, match=NOT_THE_COMMAND):
             check(workflow)
-    with pytest.raises(ValueError, match=NOT_THE_COMMAND):
-        bandit_step_guards(workflow)
+    for check in (bandit_step_guards, bandit_context_mismatches):
+        with pytest.raises(ValueError, match=NOT_THE_COMMAND):
+            check(workflow)
 
 
 # Plants that keep the pinned command line, and continue-on-error unset, so every
@@ -1519,6 +1569,63 @@ def test_bandit_step_guard_check_names_what_the_other_checks_pass(
     assert bandit_command_differences(workflow) == [{}]
     assert bandit_step_failure_policy(workflow) == [("bandit", False, False)]
     assert bandit_step_guards(workflow) == [expected]
+
+
+# The required check is matched by a job's name, not by what the job runs. Until
+# 2026-12-01 every live check passed each of these: the bandit job renamed, a job
+# that scans nothing given the context as its name, both at once (the case the
+# 2026-12-01 outside review planted), and that job named by an expression.
+BANDIT_JOB_RENAMED = "  bandit:\n    name: Bandit (informational)\n"
+CONTEXT_EXPRESSION = "${{ 'Bandit Security Scan' }}"
+
+
+def _decoy_job(name: str) -> str:
+    return (
+        f"{WORKFLOW_JOBS}  bandit-decoy:\n    name: {name}\n    runs-on: ubuntu-latest\n"
+        "    steps:\n      - run: echo ok\n"
+    )
+
+
+CONTEXT_PLANTS = [
+    pytest.param(
+        [
+            (BANDIT_JOB_HEADER, BANDIT_JOB_RENAMED),
+            (WORKFLOW_JOBS, _decoy_job(BANDIT_REQUIRED_CONTEXT)),
+        ],
+        {"bandit-decoy": BANDIT_REQUIRED_CONTEXT, "bandit": "Bandit (informational)"},
+        id="renamed_and_decoy",
+    ),
+    pytest.param(
+        [(BANDIT_JOB_HEADER, BANDIT_JOB_RENAMED)],
+        {"bandit": "Bandit (informational)"},
+        id="renamed",
+    ),
+    pytest.param(
+        [(WORKFLOW_JOBS, _decoy_job(BANDIT_REQUIRED_CONTEXT))],
+        {"bandit-decoy": BANDIT_REQUIRED_CONTEXT},
+        id="decoy",
+    ),
+    pytest.param(
+        [(WORKFLOW_JOBS, _decoy_job(CONTEXT_EXPRESSION))],
+        {"bandit-decoy": CONTEXT_EXPRESSION},
+        id="decoy_named_by_expression",
+    ),
+]
+
+
+@pytest.mark.parametrize(("plants", "expected"), CONTEXT_PLANTS)
+def test_bandit_context_check_names_what_the_other_checks_pass(
+    plants: list[tuple[str, str]], expected: dict[str, object]
+) -> None:
+    workflow = (ROOT / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
+    for anchor, replacement in plants:
+        assert workflow.count(anchor) == 1, f"plant anchor not found once: {anchor!r}"
+        workflow = workflow.replace(anchor, replacement)
+    assert bandit_exclusions(workflow) == [BANDIT_EXCLUDE_LIST]
+    assert bandit_command_differences(workflow) == [{}]
+    assert bandit_step_failure_policy(workflow) == [("bandit", False, False)]
+    assert bandit_step_guards(workflow) == [{}]
+    assert bandit_context_mismatches(workflow) == expected
 
 
 def test_unscanned_tree_check_flags_files_tracked_there() -> None:
