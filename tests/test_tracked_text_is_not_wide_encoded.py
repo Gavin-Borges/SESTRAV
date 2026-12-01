@@ -29,6 +29,7 @@ by where it sits.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -85,9 +86,21 @@ _STRIPE_SHARE = 0.95
 # aside is text holding stray NULs, not wide text. Wide text of ASCII characters
 # is half NUL in UTF-16 and three quarters NUL in UTF-32. Measured 2026-12-01 on
 # this file's fixtures: the stray-NUL controls hold at most 0.0204 (one NUL in 49
-# bytes), the wide cases that are UTF-8 text apart from their NULs at least
-# 0.4899, and 0.1 is their geometric midpoint, about 4.9 times from each.
+# bytes), the whole-blob wide cases that are UTF-8 text apart from their NULs at
+# least 0.4899, and 0.1 is their geometric midpoint, about 4.9 times from each.
+# The partly wide cases sit below it, from 0.0260 to 0.0745, so the share cannot
+# keep those: `_UTF16_ASCII_RUN` does.
 _STRAY_NUL_CEILING = 0.1
+# A run of `_STRIPE_MIN_UNITS` UTF-16 code units, each one byte of `_TEXT_BYTES`
+# beside a NUL, in either byte order and at any byte offset: that many ASCII
+# characters in UTF-16, which a few stray NULs in UTF-8 text never form. Built
+# from both constants, so the run and the stripe reading share one idea of text
+# and one floor.
+_TEXT_BYTE_CLASS = b"[" + b"".join(rb"\x%02x" % byte for byte in sorted(_TEXT_BYTES)) + b"]"
+_UTF16_ASCII_RUN = re.compile(
+    rb"(?:%b\x00){%d}|(?:\x00%b){%d}"
+    % (_TEXT_BYTE_CLASS, _STRIPE_MIN_UNITS, _TEXT_BYTE_CLASS, _STRIPE_MIN_UNITS)
+)
 
 
 def _reads_as_text(text: str) -> bool:
@@ -152,16 +165,27 @@ def _is_text_with_stray_nuls(data: bytes) -> bool:
     control, so 131 bytes of ASCII and one NUL read as UTF-16 text, and since
     the decode truncates to whole code units, 132 and one NUL do too. Such a
     blob is told apart instead by what it holds besides its NULs, UTF-8 text,
-    and by how few NULs it holds. Wide text holding non-ASCII characters is
-    still left to the readings whenever its bytes fail the UTF-8 decode or
-    decode to control characters.
+    by how few NULs it holds, and by where they sit: a `_UTF16_ASCII_RUN`,
+    `_STRIPE_MIN_UNITS` code units in a row that each hold one byte of ASCII
+    text beside a NUL, is wide text whatever surrounds it, so a UTF-8 file
+    holding a UTF-16 segment with such a run, and no byte-order mark, is left
+    to the readings. Wide text holding non-ASCII characters is still left to
+    the readings whenever its bytes fail the UTF-8 decode or decode to control
+    characters.
 
-    The cost is wide text whose every byte is ASCII text or NUL and whose NULs
-    fall below `_STRAY_NUL_CEILING`, such as hiragana from U+3041 to U+307E with
-    one newline: byte for byte that is ASCII text holding one NUL, and no
-    reading of the bytes alone can tell the two apart.
+    The cost is wide text that passes all three tests, which the readings named
+    before this rule and do not now. Two examples. UTF-16 text whose every byte
+    is ASCII text or NUL, such as hiragana from U+3041 to U+307E with one
+    newline: byte for byte that is ASCII text holding one NUL, and no reading
+    of the bytes alone can tell the two apart. And a UTF-16 segment without a
+    byte-order mark inside UTF-8 text that holds no such run: measured
+    2026-12-01, a UTF-16LE line of 15 characters, its newline included, before,
+    after or between 584-byte runs of ASCII, is named by the readings and set
+    aside by this rule, while the same line one character longer is named.
     """
     if data.count(0) >= len(data) * _STRAY_NUL_CEILING:
+        return False
+    if _UTF16_ASCII_RUN.search(data):
         return False
     try:
         text = data.decode("utf-8")
@@ -446,12 +470,60 @@ SPARSE_NUL_WIDE_CASES = [
         "UTF-16LE, no byte-order mark",
     ),
 ]
+# Wide text that is only PART of a blob: a UTF-16 segment without a byte-order
+# mark before or after UTF-8 text. Each is under `_STRAY_NUL_CEILING` and is
+# UTF-8 text once its NULs are removed, so the stray-NUL rule would set it
+# aside, while pii_scan.yml's byte grep still reads past the segment. The run of
+# `_STRIPE_MIN_UNITS` UTF-16 code units of ASCII is what keeps each one, and the
+# last two segments are exactly that long, one per byte order. The UTF-16BE one
+# opens its blob, so it holds only 15 units of the little-endian shape and pins
+# the run's big-endian half: after a text byte, such as a head's final newline,
+# it would hold 16 of each. Measured 2026-12-01: all six read as clean before
+# that run was checked. The odd-length head moves the segment onto the other
+# parity, which names the opposite byte order, as `utf8_prefix_then_utf16le`
+# does.
+_WIDE_LINE = "this line is UTF-16LE text with no byte-order mark\n"
+_SHORTEST_KEPT_LINE = "w" * (_STRIPE_MIN_UNITS - 1) + "\n"
+_TEXT_HEAD = (_SVG * 8).encode("ascii")
+PARTLY_WIDE_CASES = [
+    (
+        "utf8_head_then_utf16le_line",
+        _TEXT_HEAD + _WIDE_LINE.encode("utf-16-le"),
+        "UTF-16LE, no byte-order mark",
+    ),
+    (
+        "odd_utf8_head_then_utf16le_line",
+        _TEXT_HEAD[:-1] + _WIDE_LINE.encode("utf-16-le"),
+        "UTF-16BE, no byte-order mark",
+    ),
+    (
+        "utf16le_line_then_appended_ascii",
+        _WIDE_LINE.encode("utf-16-le") + _TEXT_HEAD,
+        "UTF-16LE, no byte-order mark",
+    ),
+    (
+        "non_ascii_utf8_head_then_utf16le_line",
+        (_non_ascii_text() * 30).encode("utf-8") + _WIDE_LINE.encode("utf-16-le"),
+        "UTF-16LE, no byte-order mark",
+    ),
+    (
+        "utf8_head_then_shortest_kept_utf16le_line",
+        _TEXT_HEAD + _SHORTEST_KEPT_LINE.encode("utf-16-le"),
+        "UTF-16LE, no byte-order mark",
+    ),
+    (
+        "shortest_kept_utf16be_line_then_appended_ascii",
+        _SHORTEST_KEPT_LINE.encode("utf-16-be") + _TEXT_HEAD,
+        "UTF-16BE, no byte-order mark",
+    ),
+]
 ALL_WIDE_CASES = (
     WIDE_PLANTS
     + EXTRA_WIDE_CASES
     + BYTE_COUNT_WIDE_CASES
     + TEXT_RULE_WIDE_CASES
     + SPARSE_NUL_WIDE_CASES
+    + PARTLY_WIDE_CASES
 )
 # Ordinary text holding one stray NUL, at an odd and an even byte count, with the
 # NUL at the end and mid-text. A truncated strict decode names every one of them
