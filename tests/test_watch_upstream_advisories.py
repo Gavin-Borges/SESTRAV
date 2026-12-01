@@ -1445,8 +1445,10 @@ _ONE_VERSION_DOUBTS = [
 def test_an_acceptance_never_hides_the_doubt_of_an_entry_naming_one_version(
     tmp_path, capsys, patched, pinned, rule
 ):
-    # An `= X` entry says which release upstream assessed, so its doubt stays beside the
-    # accepted row whichever rule left it open. The below-range rule is tested before
+    # An `= X` entry says which release upstream assessed, so in these two-entry advisories
+    # its doubt stays beside the accepted row whichever rule left it open (with three or
+    # more entries, another entry's doubt can be the one printed: see the module docstring
+    # of tools/watch_upstream_advisories.py). The below-range rule is tested before
     # single-version-pin-unproven, so with F2 the pin that IS the fix on its own line (1.7.4)
     # and the more doubtful 1.7.0 read different rules: both must fail the run.
     locks = write_tree(tmp_path, {"a.txt": [f"six=={pinned}"]}, {"six": "o/r"},
@@ -1469,6 +1471,35 @@ def test_without_an_equals_clause_the_same_layout_is_still_answered(
     locks = write_tree(tmp_path, {"a.txt": [f"six=={pinned}"]}, {"six": "o/r"},
                        accepted=_acceptance(GHSA_A, "six", "a.txt"))
     listing = [adv(GHSA_A, vuln("six", ">= 1.0"), vuln("six", ">= 2.0, < 3.0", patched))]
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": listing})
+    assert code == 0, out
+    assert "UNDETERMINED 0 row(s)" in out
+
+
+# The layouts above with entry 2 read as `>= 2.0, != 2.1, < 3.0`, where it still leaves a
+# doubt, and the rule it reads. F2 at 1.7.4 is left out: it reads FIXED out-of-range there.
+_NOT_EQUAL_RANGE = ">= 2.0, != 2.1, < 3.0"
+_NOT_EQUAL_DOUBTS = [
+    ("1.8.2, 1.7.4, see notes", "1.7.0", "below-range-patched-above-pin"),  # F1
+    ("1.8.2, 1.7.4, see notes", "1.7.4", "below-range-patched-above-pin"),  # F1
+    ("1.8.2, 1.7.4, 1.6.9", "1.7.0", "below-range-patched-above-pin"),  # F2
+    ("3.6", "3.5", "above-range-patched-unresolved"),
+]
+
+
+@pytest.mark.parametrize(("patched", "pinned", "rule"), _NOT_EQUAL_DOUBTS)
+def test_a_not_equal_clause_does_not_keep_the_doubt_an_equals_clause_keeps(
+    tmp_path, capsys, patched, pinned, rule
+):
+    # The boundary of _answered_by_in_range: only an `= X` clause keeps the doubt. `!= 2.1`
+    # also names one version, but excludes it rather than saying which release upstream
+    # assessed, so entry 1 answers the doubt as in the control above. A check widened to
+    # `op in ("==", "!=")` passed every other test here (an outside review, 2026-12-01, NIT-3).
+    status, read = watch.classify(_NOT_EQUAL_RANGE, patched, pinned)
+    assert (status, watch.rule_name(read)) == ("UNDETERMINED", rule)
+    locks = write_tree(tmp_path, {"a.txt": [f"six=={pinned}"]}, {"six": "o/r"},
+                       accepted=_acceptance(GHSA_A, "six", "a.txt"))
+    listing = [adv(GHSA_A, vuln("six", ">= 1.0"), vuln("six", _NOT_EQUAL_RANGE, patched))]
     code, out = run_main(tmp_path, capsys, locks, {"o/r": listing})
     assert code == 0, out
     assert "UNDETERMINED 0 row(s)" in out

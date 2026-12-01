@@ -213,7 +213,12 @@ single-version-pin-unproven: against `= 2.0, < 3.0` patched `1.8.2, 1.7.4, 1.6.9
 pin 1.7.0 reads below-range-patched-above-pin and 1.7.4 single-version-pin-unproven, and
 an acceptance hides neither. The cost is that an advisory mixing such an entry with the
 one that holds the pin cannot be cleared by acceptance alone, whichever rule that entry's
-row reads.
+row reads. Only one doubt is printed beside the IN_RANGE row, the strongest and the first
+among equals, so with three or more entries the doubt printed may be another entry's, and
+an `= X` entry's doubt may be printed in place of another's: with entries `>= 1.0`,
+`not a range` and `= 2.0, < 3.0` patched `1.8.2, 1.7.4, 1.6.9`, the pin 1.7.0 prints the
+third entry's below-range-patched-above-pin row and not the second's UNPARSABLE one.
+Whichever doubt is printed fails the run, since an acceptance clears only an IN_RANGE row.
 
 FEED VISIBILITY (--feed)
 ------------------------
@@ -322,8 +327,8 @@ ABOVE_RANGE_RULE = "above-range-patched-unresolved"
 BELOW_RANGE_RULE = "below-range-patched-above-pin"
 # Doubts about a pin OUTSIDE one entry's range, answered when another entry holds the pin.
 # The single-version-pin-* rules are left out on purpose, though the same argument could be
-# made for them: an `= X` entry says which release upstream assessed, and the watch keeps
-# that doubt beside an accepted row. So neither of these two is answered for an entry whose
+# made for them: an `= X` entry says which release upstream assessed, and the watch does not
+# let an accepted row answer that doubt. So neither of these two is answered for an entry whose
 # range carries an `= X` clause (_answered_by_in_range): both are tested before
 # single-version-pin-unproven, and which rule fires first must not decide what an
 # acceptance hides. Widening this set is a maintainer decision, since it lets an acceptance
