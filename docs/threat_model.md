@@ -28,6 +28,39 @@ image carries the config file, but its `--server.address=0.0.0.0` flag outranks
 it), and `docker-compose.yml` publishes their ports on the host's `127.0.0.1`
 only.
 
+**Added 2026-11-29: loopback binding does not stop DNS rebinding.** Binding
+`127.0.0.1` stops other hosts from connecting, but not a web page the local user
+visits. If that page's own name is re-pointed at `127.0.0.1` (DNS rebinding),
+the browser connects to the loopback port and sends that name as the `Host`
+header. Measured on loopback with streamlit 1.66.1: with `server.allowedHosts`
+empty, streamlit's default, a WebSocket handshake shaped that way was accepted,
+given a session and sent the script's output; that a browser completes such an
+attack is inference. `app/.streamlit/config.toml` now sets
+`server.allowedHosts = ["localhost", "127.0.0.1"]`, and the same handshake is
+refused with HTTP 403 while `localhost` and `127.0.0.1` still connect. The
+option exists from streamlit 1.61.0, the `[demo]` floor in `pyproject.toml`. In
+streamlit 1.66.1, the demo lock's pin, it covers the WebSocket only: the demo's
+HTTP routes (the page itself and its health endpoint, for example) check no
+`Host` and stay readable by such a page, though, with
+`server.scriptHealthCheckEnabled` off (its default), none runs a session or the
+script.
+streamlit 1.67.0, which the floor admits, adds agent API routes under
+`/_stcore/agent/`; with `server.enableAgentApi` on (off by default), its
+interact and MCP routes run a session over HTTP and refuse a `Host` outside the
+list. The WebSocket of a page whose origin streamlit allows is still accepted
+on any port: one served from `localhost`, `127.0.0.1` or `0.0.0.0`, from the
+hostname of a manually set `browser.serverAddress`, from the machine's internal
+or external IP address, or from a `server.corsAllowedOrigins` entry; with
+`server.enableCORS` off, any origin. The list stops browsers only: a
+client that is not a browser, on this host or on any host that can reach the
+port, sends whatever `Host` it likes. The demo image reads the same list, so a
+browser that reaches the container by any other name gets no session unless
+`--server.allowedHosts`, or the environment variable
+`STREAMLIT_SERVER_ALLOWED_HOSTS` (space-separated) or
+`STREAMLIT_RUN_SERVER_ALLOWEDHOSTS`, replaces it. The FastAPI service has no
+`Host` check in
+this tree; that is left to a separate change.
+
 ## 2. Security requirements
 
 1. **Integrity of inputs/outputs.** Untrusted input files (FASTA/CSV/YAML) must
@@ -50,7 +83,7 @@ only.
 | Model artifacts | artifacts produced by the project's own training | arbitrary pickles from third parties |
 | Dependencies | hash-pinned versions in the lockfiles | any unpinned/unknown package version |
 | Network | GitHub/PyPI over TLS | any other inbound/outbound connection (none made by the tool) |
-| Optional service | loopback clients on the same host | any remote network client (not reachable on the loopback launch paths in section 1) |
+| Optional service | loopback clients on the same host | any remote network client (not reachable on the loopback launch paths in section 1); a web page the local user's browser loads, which can reach loopback by DNS rebinding (section 1, T8) |
 
 ## 4. Threats and mitigations (the argument)
 
@@ -62,7 +95,8 @@ only.
 | T4 | **Tampering** - compromised dependency | Hash-pinned lockfiles (`--require-hashes`); `dependency-review.yml` flags vulnerable deps in PRs (advisory - it fails its own job but is not a required status check, so it does not gate the merge button); Dependabot + `pip-audit` monitor; SLA in `SECURITY.md` | `.github/workflows/dependency-review.yml`; `.github/dependabot.yml`; `environments/requirements.lock` |
 | T5 | **Information disclosure** - secret/PII leak | No credential store; `pii_scan.yml` has two halves: a diff-scoped pre-merge gate over added lines, and a content-scoped weekly sweep that checks tracked CONTENT for workstation absolute paths and for AI-footprint files. The sweep fetches `refs/heads/main`, `refs/heads/release/*` and `refs/tags/*`, so it reaches main, the release branches and every tag, not every published branch; its AI-footprint list mirrors the AI-assistant, session-state and prompt entries of `BLOCKED_PATTERNS` in `scripts/hooks/pre-commit` and its exemptions mirror that hook's `PATH_SCAN_EXEMPT`, but it does not carry the hook's credential-file entries (`.key`, `.pem`, `.p12`, `.pfx`, `.env`). The sweep is a detection control: it prevents and detects the next leak, it does not un-publish one that is already public; `.gitignore` catch-alls for key/cert/db files | `.github/workflows/pii_scan.yml`; `scripts/hooks/pre-commit`; `SECURITY.md` (PII/PHI section) |
 | T6 | **Spoofing/Tampering** - tampered release | SHA-256 integrity manifests today; cryptographic signing of releases/tags (in progress, see `ROADMAP.md`) | `src/release_bundle.py`; `SECURITY.md` |
-| T7 | **Information disclosure** - accidental network exposure of the optional service | `python api/main.py` binds `127.0.0.1`; `streamlit run app/demo.py` binds `127.0.0.1` from any working directory through the tracked `app/.streamlit/config.toml`, which streamlit reads beside the script and which also sets `client.showErrorDetails = "none"`, `browser.gatherUsageStats = false` and `server.showEmailPrompt = false`; a command-line flag or `STREAMLIT_SERVER_ADDRESS` overrides that file; Docker Compose publishes both ports on the host's `127.0.0.1` only | `app/.streamlit/config.toml`; `tests/test_streamlit_config_binds_loopback.py`; `api/main.py`; `docker-compose.yml` |
+| T7 | **Information disclosure** - accidental network exposure of the optional service | `python api/main.py` binds `127.0.0.1`; `streamlit run app/demo.py` binds `127.0.0.1` from any working directory through the tracked `app/.streamlit/config.toml`, which streamlit reads beside the script and which also sets `server.allowedHosts = ["localhost", "127.0.0.1"]` (T8), `server.enableCORS = true`, `server.corsAllowedOrigins = []`, `browser.serverAddress = "127.0.0.1"`, `server.scriptHealthCheckEnabled = false`, `global.developmentMode = false`, `client.showErrorDetails = "none"`, `browser.gatherUsageStats = false` and `server.showEmailPrompt = false`, and `tests/test_streamlit_config_binds_loopback.py` fails if the address or any of those values moves; a command-line flag or `STREAMLIT_SERVER_ADDRESS` overrides that file; Docker Compose publishes both ports on the host's `127.0.0.1` only | `app/.streamlit/config.toml`; `tests/test_streamlit_config_binds_loopback.py`; `api/main.py`; `docker-compose.yml` |
+| T8 | **Spoofing/Information disclosure** - a web page the local user visits reaches a loopback-bound service by DNS rebinding (section 1) | Demo: `server.allowedHosts = ["localhost", "127.0.0.1"]` in `app/.streamlit/config.toml` refuses the session WebSocket for any other `Host` (streamlit 1.61.0 or later, the `[demo]` floor); in streamlit 1.66.1, the demo lock's pin, its HTTP routes check no `Host` (1.67.0's agent API interact and MCP routes refuse a `Host` outside the list when that API is on), and the list stops browsers only, not a client that sets its own `Host`. FastAPI service: no `Host` check in this tree, left to a separate change | `app/.streamlit/config.toml`; `tests/test_streamlit_config_binds_loopback.py`; `pyproject.toml` |
 
 ## 5. Residual risks (accepted)
 
