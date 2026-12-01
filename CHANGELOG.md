@@ -112,7 +112,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   control-character rule is what rejects it, and a test fails if that rule stops being
   what decides it; the only binary control before was a 67-byte PNG, whose odd byte
   count failed every strict decode before that rule was reached. The `pii_scan.yml` path
-  scan itself is unchanged.
+  scan itself is unchanged. UTF-8 text holding a few stray NUL bytes is not flagged: a
+  blob without a byte-order mark whose NULs are under 10% of its bytes, which holds no run
+  of 16 UTF-16 code units each carrying one byte of ASCII text beside a NUL, and which
+  decodes as UTF-8 to text once its NULs are removed, is set aside before the NUL-pattern
+  readings. Two ASCII bytes pair into one UTF-16 code unit that is neither a surrogate nor
+  a control, so without that rule 131 bytes of ASCII and one NUL read as UTF-16LE, and
+  once the decode dropped a trailing partial code unit, 132 bytes and one NUL read as
+  UTF-16BE as well. Text in another 8-bit encoding, such as cp1252, holding a stray NUL is
+  still named. The cost is any blob that passes those tests while holding wide text, for
+  example UTF-16 text whose every byte is ASCII text or NUL, such as hiragana from U+3041
+  to U+307E with one newline, which is byte for byte ASCII text holding one NUL; and a
+  UTF-8 file holding a UTF-16 segment without a byte-order mark that holds no run of 16
+  code units each carrying one byte of ASCII text beside a NUL, such as one 15-character
+  UTF-16LE line, which the test named before this change.
 - **`api/main.py` now answers 400 to any request whose `Host` header is not `localhost`
   or `127.0.0.1`, as a defence against DNS rebinding.** Binding the API to 127.0.0.1
   keeps other machines out, not a web page the local user visits: a page that
