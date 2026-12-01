@@ -361,7 +361,7 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
       the pin stayed at 1.65.0. It was given as the reason the demo lock could not move,
       and raising the pin to 1.66.1 is how the lock moved.
     - That `pip install ".[demo]"` (the route `USAGE.md` documents) resolves Pillow 12.x.
-      The `[demo]` extra declares `streamlit>=1.54.0` with no upper bound, so a fresh
+      The `[demo]` extra then declared `streamlit>=1.54.0` with no upper bound, so a fresh
       resolve can select streamlit 1.66.1 and Pillow 13.0.0, and
       `uv pip compile pyproject.toml --extra demo` does, for Python 3.11 and 3.13 on Linux
       and on Windows (measured 2026-10-22T20:38Z).
@@ -667,6 +667,11 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     2026-11-28 (UTC) in `environments/requirements-demo.txt`, the only tracked lock that
     pins websockets. It arrives through streamlit; no `pyproject.toml` extra and no
     `requirements*.in` file names it. The advisory gives 17.4 as the patched version.
+    **Changed 2026-11-29 (UTC):** `main` has pinned websockets 17.4, outside the affected
+    range, since #848 (`dda45bdb`, merged 2026-11-29T04:48:10Z), before the 30-day target,
+    and on 2026-11-29 the dependency graph lists websockets 17.4. The 16.1.1 readings in
+    this entry are as of 2026-11-28. The acceptance does not lapse with the lift: what it
+    now accepts is the sans-I/O path described under Severity, which 17.4 does not bound.
   - **Severity:** Medium (per the advisory, CVSS 3.1 5.3,
     `AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L`). Reachable on the demo's path. The demo image
     runs `streamlit run app/demo.py`, and streamlit 1.66.1 serves it on uvicorn 0.54.0 with

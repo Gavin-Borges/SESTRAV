@@ -10,14 +10,26 @@
 # Command-line flags and STREAMLIT_* environment variables override it.
 # Dockerfile.demo copies app/, so the demo image carries this file, but its CMD
 # flags set server.address, server.headless and browser.gatherUsageStats, which
-# outrank it; of the values below only client.showErrorDetails and
-# server.allowedHosts change its behaviour there.
-# tests/test_streamlit_config_binds_loopback.py pins the five values below.
+# outrank it; of the values below, client.showErrorDetails and
+# server.allowedHosts change its behaviour there, and browser.serverAddress the
+# URL it prints at start-up (streamlit/web/bootstrap.py, _print_url).
+# tests/test_streamlit_config_binds_loopback.py pins every value below. It also
+# fails if any other tracked file sits in a .streamlit/ folder, or if a line
+# that is not a comment, in a tracked file outside the documents the test
+# lists, names server.address, server.allowedHosts or one of the five settings
+# pinned below because another value would widen access (server.enableCORS,
+# server.corsAllowedOrigins, server.scriptHealthCheckEnabled,
+# browser.serverAddress and global.developmentMode), whether as a flag, a
+# STREAMLIT_* environment variable or the dotted name, or names an env file.
+# For server.address alone it passes over the few lines its ADDRESS_LINES
+# lists, each in its own file, among them Dockerfile.demo's
+# --server.address=0.0.0.0: the container listens on every interface, and
+# docker-compose.yml publishes the port on the host's 127.0.0.1 only.
 
 [server]
 address = "127.0.0.1"
-# The Host names that may open the WebSocket (/_stcore/stream) every session
-# runs over; the port in the Host header is ignored. Binding 127.0.0.1 stops
+# The Host names that may open the WebSocket (/_stcore/stream) that the demo's
+# browser sessions run over; the port in the Host header is ignored. Binding 127.0.0.1 stops
 # other hosts, but not a web page the local user visits whose own name is
 # re-pointed at 127.0.0.1 (DNS rebinding): its WebSocket arrives with that name
 # as Host, and with this list empty, streamlit's default, it is accepted. With
@@ -37,6 +49,18 @@ address = "127.0.0.1"
 # variable STREAMLIT_SERVER_ALLOWED_HOSTS (space-separated) or
 # STREAMLIT_RUN_SERVER_ALLOWEDHOSTS, replaces this list.
 allowedHosts = ["localhost", "127.0.0.1"]
+# The next three repeat streamlit 1.66.1's defaults. A value in
+# ~/.streamlit/config.toml or in the working directory's .streamlit/ applies to
+# every key this file leaves unset, and this file's values win over both, so
+# each is set here. enableCORS = false lets a page from any origin open the
+# WebSocket, and each corsAllowedOrigins entry's hostname is admitted
+# (streamlit/web/server/server_util.py, is_url_from_allowed_origins).
+enableCORS = true
+corsAllowedOrigins = []
+# true adds an HTTP route, /_stcore/script-health-check, that runs the script
+# in a session of its own; streamlit applies server.allowedHosts to the
+# WebSocket only, so that route checks no Host.
+scriptHealthCheckEnabled = false
 # false: skip the terminal prompt for an email address that streamlit shows
 # when server.headless is false (its default except on a Linux or BSD host with
 # no display) and ~/.streamlit/credentials.toml does not exist. An address
@@ -50,4 +74,19 @@ showEmailPrompt = false
 showErrorDetails = "none"
 
 [browser]
+# Once set, from any config file, flag or variable, this hostname is admitted
+# as a WebSocket origin too (is_url_from_allowed_origins). 127.0.0.1 already
+# is, and setting it here keeps a lower config file from naming another host.
+serverAddress = "127.0.0.1"
 gatherUsageStats = false
+
+[global]
+# Off by default when streamlit is installed under site-packages
+# (streamlit/config.py, _global_development_mode). On, it does not change which
+# origins may open the WebSocket, but the HTTP routes that set a CORS header
+# send "Access-Control-Allow-Origin: *" (server_util.py,
+# allow_all_cross_origin_requests) and the WebSocket handler acts on a
+# debug_shutdown_runtime message by stopping the runtime
+# (streamlit/web/server/starlette/starlette_websocket.py). Set here so a lower
+# config file cannot turn it on.
+developmentMode = false
