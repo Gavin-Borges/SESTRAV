@@ -60,7 +60,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   pure-ASGI `BodySizeLimitMiddleware` answers 413 to a `Content-Length` over the cap before
   reading any body and 400 to one that is repeated or not all digits; otherwise it counts
   the body as it arrives and answers 413 once the count passes the cap, whatever
-  `Content-Length` said. The app is called only with a complete body within the cap, so a
+  `Content-Length` said. Under uvicorn that 400 is defence in depth: h11 answers a signed,
+  non-numeric or over-20-digit `Content-Length`, or two different ones, with its own 400
+  before the app runs, and merges two identical ones into one. The app is called only with a complete body within the cap, so a
   413 never follows a response the app had started. The middleware runs inside
   `TrustedHostMiddleware`, so a foreign `Host` still gets 400 before the app reads any of
   its body. On the same stack after the change, 64 MiB bodies sent with `Content-Length`
