@@ -24,8 +24,8 @@ Security
 - A request whose Host header is not on _ALLOWED_HOSTS gets 400 (DNS rebinding).
 - A request body over _MAX_REQUEST_BODY_BYTES gets 413 with Connection: close, so the
   server closes the connection once the 413 is sent instead of reading on.
-- Any response that starts before the request body has been received in full, the Host
-  check's 400 included, carries Connection: close for the same reason.
+- Any response the app's own middleware starts before the request body has been received
+  in full, the Host check's 400 included, carries Connection: close for the same reason.
 
 Performance
 -----------

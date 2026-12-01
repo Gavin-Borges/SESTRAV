@@ -40,9 +40,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   all-digit port and compares the name lowercased, so it refuses `localhost:evil`,
   `localhost:` and `localhost:8000:9` and allows `LOCALHOST` and `Localhost:8000`, as
   measured on Linux with fastapi 0.165.0 and uvicorn 0.54.0; it would allow `[::1]` if
-  listed, but the service listens on IPv4 only, so it is not, and every other Host that
-  got 400 on 1.3.1 still does. `tests/test_api_trusted_host.py` drives the ASGI app with
-  foreign, empty, missing and loopback Hosts, checks that the middleware is installed
+  listed, but the service listens on IPv4 only, so it is not; only spellings of the two
+  listed names are newly accepted. `tests/test_api_trusted_host.py` drives the ASGI app
+  with foreign, empty, missing and loopback Hosts, checks that the middleware is installed
   once with exactly those two names, and checks the Compose healthcheck's own Host.
   `docs/threat_model.md` gains row T9, and its section 1, its section 3 boundary row and
   the demo's T8 row now point to it. The Streamlit demo is not covered by this change.
@@ -75,19 +75,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   fastapi 0.165.0, starlette 1.10.0 and uvicorn 0.54.0, the versions now locked, a client
   that went on streaming a chunked body after reading the 413 had over 20,000 MiB accepted
   in 8 seconds, and one that had declared a 10^15-byte `Content-Length` over 6,000 MiB.
-  With the header the same clients' writes were reset after at most eight more 64 KiB
-  writes in each of 14 runs, a request pipelined behind a 413 is no longer answered, and
-  `Expect: 100-continue` still gets the 413 before any body is sent. A client still
-  uploading when the 413 is sent may see the reset instead of the 413: on Windows with
-  the earlier pins, one that had sent `Connection: close` itself did; on Linux with the
-  new pins, one that streamed without pausing read the 413 in each of three runs before
-  its writes were reset. Starlette's 400 to a foreign `Host` sets no `Connection` header,
-  so an outermost `CloseOnUnreadBodyMiddleware` adds `Connection: close` to any response
-  that starts before the server has handed over the request's final body message.
-  Without it, after that 400 uvicorn read and discarded whatever body the client went on
-  sending: on the same stack, over 28,000 MiB of chunked body in 8 seconds and, after a
-  declared 10^15-byte `Content-Length`, over 6,500 MiB, in each of five runs. With it the
-  client's writes were reset after at most four more 64 KiB writes in each of ten runs,
+  With the header the same clients' writes were reset instead of being read without limit,
+  after no more than the socket buffers could hold; a request pipelined behind a 413 is no
+  longer answered, and `Expect: 100-continue` still gets the 413 before any body is sent. A
+  client still uploading when the 413 is sent may see the reset instead of the 413: on
+  Windows with the earlier pins, one that had sent `Connection: close` itself did; on Linux
+  with the new pins, one that streamed without pausing read the 413 in each of three runs
+  before its writes were reset. Starlette's 400 to a foreign `Host` sets no `Connection`
+  header, so `CloseOnUnreadBodyMiddleware`, the outermost of the app's own middleware, adds
+  `Connection: close` to any response passing through it that starts before the server has
+  handed over the request's final body message. Without it, after that 400 uvicorn read and
+  discarded whatever body the client went on sending: on the same stack, over 28,000 MiB of
+  chunked body in 8 seconds and, after a declared 10^15-byte `Content-Length`, over
+  6,500 MiB, in each of five runs. With it the client's writes were reset as after the 413,
   and a foreign-`Host` 400 to a request with no body closes the connection too. A
   response that starts after the whole body has been received is unchanged: two `/score`
   requests pipelined in one write were both answered and neither response carried a
