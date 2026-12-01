@@ -355,12 +355,25 @@ api = [
     "pydantic>=2.14.2",
 ]
 demo = [
-    # streamlit 1.54.0, raised 2026-10-12 (see requests in [project].dependencies
-    # for the conditions): the advisories bind. OSV lists three against releases
-    # the old floor (1.35.0) admitted, fixed in 1.37.0 (CVE-2024-42474,
-    # GHSA-rxff-vr5r-8cj5), 1.53.1 (CVE-2026-10804, GHSA-vqwp-45wm-r9r5) and
-    # 1.54.0 (CVE-2026-33682, GHSA-7p48-42j8-8846). It ships a py3-none-any wheel.
-    "streamlit>=1.54.0",
+    # streamlit 1.61.0, raised 2026-11-29 for a further reason. Both conditions
+    # (see requests in [project].dependencies) were already met by 1.54.0, the
+    # floor set on 2026-10-12, where the advisories bound: OSV lists three against
+    # releases the floor before it (1.35.0) admitted, fixed in 1.37.0
+    # (CVE-2024-42474, GHSA-rxff-vr5r-8cj5), 1.53.1 (CVE-2026-10804,
+    # GHSA-vqwp-45wm-r9r5) and 1.54.0 (CVE-2026-33682, GHSA-7p48-42j8-8846).
+    # The further reason: app/.streamlit/config.toml sets server.allowedHosts,
+    # which keeps a page re-pointed at 127.0.0.1 by DNS rebinding from opening a
+    # demo session, and a release without that option ignores the key. Read from
+    # streamlit's tagged source: lib/streamlit/config.py first defines it in
+    # 1.61.0 (absent from 1.54.0 to 1.60.0), and 1.61.0's server starts only its
+    # starlette server, whose WebSocket handler checks the list before accepting.
+    # Run on loopback with that config, 1.61.0 refused a rebinding-shaped handshake
+    # and 1.60.0 logged the key as not a valid config option and accepted it.
+    # 1.61.0 ships a py3-none-any wheel, and on 2026-11-29 pip-audit's OSV and
+    # PyPI feeds reported no advisory against it.
+    # tests/test_streamlit_config_binds_loopback.py fails if any release from
+    # 1.54.0 to 1.60.0 is admitted.
+    "streamlit>=1.61.0",
     "shap>=0.44.0",
     # matplotlib moved to [project].dependencies 2026-08-16 - it was already a
     # hard requirement of the core predict path, not demo-specific. Listing it
