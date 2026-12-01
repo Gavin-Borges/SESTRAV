@@ -81,6 +81,13 @@ _ASCII_BYTE_OFFSETS = {"utf-32-le": 0, "utf-32-be": 3, "utf-16-le": 0, "utf-16-b
 # unit floor keeps a few bytes of binary from reading as wide text by accident.
 _STRIPE_MIN_UNITS = 16
 _STRIPE_SHARE = 0.95
+# Below this share of NUL bytes, a blob that is UTF-8 text once its NULs are set
+# aside is text holding stray NULs, not wide text. Wide text of ASCII characters
+# is half NUL in UTF-16 and three quarters NUL in UTF-32. Measured 2026-12-01 on
+# this file's fixtures: the stray-NUL controls hold at most 0.0204 (one NUL in 49
+# bytes), the wide cases that are UTF-8 text apart from their NULs at least
+# 0.4899, and 0.1 is their geometric midpoint, about 4.9 times from each.
+_STRAY_NUL_CEILING = 0.1
 
 
 def _reads_as_text(text: str) -> bool:
@@ -137,19 +144,47 @@ def _is_wide_text(body: bytes, codec: str) -> bool:
     return _has_ascii_nul_stripe(body, codec)
 
 
+def _is_text_with_stray_nuls(data: bytes) -> bool:
+    """True if `data` is UTF-8 text holding a few stray NUL bytes.
+
+    The strict decode cannot make this call. Two ASCII bytes pair into one
+    UTF-16 code unit between U+0101 and U+7F7F, never a surrogate and never a
+    control, so 131 bytes of ASCII and one NUL read as UTF-16 text, and since
+    the decode truncates to whole code units, 132 and one NUL do too. Such a
+    blob is told apart instead by what it holds besides its NULs, UTF-8 text,
+    and by how few NULs it holds. Wide text holding non-ASCII characters is
+    still left to the readings whenever its bytes fail the UTF-8 decode or
+    decode to control characters.
+
+    The cost is wide text whose every byte is ASCII text or NUL and whose NULs
+    fall below `_STRAY_NUL_CEILING`, such as hiragana from U+3041 to U+307E with
+    one newline: byte for byte that is ASCII text holding one NUL, and no
+    reading of the bytes alone can tell the two apart.
+    """
+    if data.count(0) >= len(data) * _STRAY_NUL_CEILING:
+        return False
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return _reads_as_text(text.replace("\x00", ""))
+
+
 def wide_encoding(data: bytes) -> str | None:
     """Name the UTF-16 or UTF-32 form `data` is text in, or return None.
 
     With a byte-order mark, the mark names the encoding. Without one, the
     NUL-byte pattern does: UTF-8 never encodes a NUL byte except for U+0000 and
     never holds the bytes FE or FF, so a blob with neither a mark nor a NUL is
-    not wide text. A blob holding a NUL is wide text if `_is_wide_text` accepts
-    it in one of the four encodings, by a strict decode into text or by the NUL
-    stripe. UTF-32 is tried first, then UTF-16 in the byte order the NULs point
-    to: ASCII in UTF-16LE leaves its NULs at odd offsets, and in UTF-16BE at
-    even ones. A binary such as a PNG fails every reading - on a decode error,
-    on the U+0000 or other control characters its decoding holds, or on a stripe
-    its bytes do not form.
+    not wide text, and neither is UTF-8 text holding a few stray NULs, which
+    `_is_text_with_stray_nuls` sets aside before any reading. Any other blob
+    holding a NUL is wide text if `_is_wide_text` accepts it in one of the four
+    encodings, by a strict decode into text or by the NUL stripe. UTF-32 is
+    tried first, then UTF-16 in the byte order the NULs point to: ASCII in
+    UTF-16LE leaves its NULs at odd offsets, and in UTF-16BE at even ones. A
+    binary such as a PNG fails every reading - on a decode error, on the U+0000
+    or other control characters its decoding holds, or on a stripe its bytes do
+    not form.
     """
     for mark, codec in _BYTE_ORDER_MARKS:
         if data.startswith(mark):
@@ -157,6 +192,8 @@ def wide_encoding(data: bytes) -> str | None:
                 return f"{_LABELS[codec]}, byte-order mark"
             return None
     if b"\x00" not in data:
+        return None
+    if _is_text_with_stray_nuls(data):
         return None
     even_nuls = data[0::2].count(0)
     odd_nuls = data[1::2].count(0)
@@ -383,13 +420,61 @@ TEXT_RULE_WIDE_CASES = [
     ),
     ("utf16le_with_escapes", _ESCAPE_LOG.encode("utf-16-le"), "UTF-16LE, no byte-order mark"),
 ]
-ALL_WIDE_CASES = WIDE_PLANTS + EXTRA_WIDE_CASES + BYTE_COUNT_WIDE_CASES + TEXT_RULE_WIDE_CASES
+
+
+def _non_latin_and_spaces(first: int) -> str:
+    # Eight consecutive characters from one non-Latin block, then a space, six
+    # times over, so the spaces are the only ASCII and NUL is one byte in 18.
+    return ("".join(chr(first + offset) for offset in range(8)) + " ") * 6
+
+
+# Wide text whose NULs fall below `_STRAY_NUL_CEILING`, which the stray-NUL rule
+# must leave to the readings. Each pins one half of that rule. The CJK bytes
+# (U+6587 onward, so each character's low byte is 0x87 to 0x8E) fail a strict
+# UTF-8 decode and hold no control byte but NUL, so only the decode's
+# strictness keeps them. The Cyrillic bytes are all below 0x80 and decode as
+# UTF-8, to U+0004 among others, so only the control-character half keeps them.
+SPARSE_NUL_WIDE_CASES = [
+    (
+        "utf16le_cjk",
+        _non_latin_and_spaces(0x6587).encode("utf-16-le"),
+        "UTF-16LE, no byte-order mark",
+    ),
+    (
+        "utf16le_cyrillic",
+        _non_latin_and_spaces(0x0430).encode("utf-16-le"),
+        "UTF-16LE, no byte-order mark",
+    ),
+]
+ALL_WIDE_CASES = (
+    WIDE_PLANTS
+    + EXTRA_WIDE_CASES
+    + BYTE_COUNT_WIDE_CASES
+    + TEXT_RULE_WIDE_CASES
+    + SPARSE_NUL_WIDE_CASES
+)
+# Ordinary text holding one stray NUL, at an odd and an even byte count, with the
+# NUL at the end and mid-text. A truncated strict decode names every one of them
+# UTF-16: two ASCII bytes pair into one code unit between U+0101 and U+7F7F,
+# never a surrogate and never a control. Measured 2026-12-01: without
+# `_is_text_with_stray_nuls` all five read as UTF-16, and before the decode
+# truncated to whole code units the two even ones already read as UTF-16LE and
+# the three odd ones as clean.
+_PLAIN_ASCII = (_SVG * 2).encode("ascii")
+STRAY_NUL_CONTROLS = [
+    ("stray_nul_end_odd.txt", _PLAIN_ASCII[:132] + b"\x00"),
+    ("stray_nul_mid_odd.txt", _PLAIN_ASCII[:66] + b"\x00" + _PLAIN_ASCII[66:132]),
+    ("stray_nul_end_even.txt", _PLAIN_ASCII[:131] + b"\x00"),
+    ("stray_nul_mid_even.txt", _PLAIN_ASCII[:65] + b"\x00" + _PLAIN_ASCII[65:131]),
+    ("stray_nul_utf8_odd.txt", (_non_ascii_text() * 2 + "8 bytes\n").encode("utf-8") + b"\x00"),
+]
 CONTROLS = [
     ("ascii.svg", _SVG.encode("ascii")),
     ("utf8_non_ascii.txt", _utf8_with_non_ascii()),
     ("image.png", _png()),
     ("decodes_but_is_not_text.bin", _DECODES_BUT_IS_NOT_TEXT),
     ("nul_striped_binary.bin", _NUL_STRIPED_BINARY),
+    *STRAY_NUL_CONTROLS,
 ]
 
 
@@ -428,6 +513,26 @@ def test_the_control_character_rule_decides_the_decodable_binary_control(
         "a binary control that decodes strictly is no longer rejected BY the "
         "control-character rule, so that rule is untested dead weight again: it is "
         "either unreachable, or something upstream of it now rejects this blob"
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "data"), STRAY_NUL_CONTROLS, ids=[case[0] for case in STRAY_NUL_CONTROLS]
+)
+def test_the_stray_nul_rule_decides_the_stray_nul_controls(
+    name: str, data: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`_is_text_with_stray_nuls` must be what clears these controls.
+
+    Each holds exactly one NUL, so it gets past the NUL check, and each is
+    named as wide text by the readings the moment that rule is switched off.
+    """
+    assert data.count(0) == 1, name
+    assert wide_encoding(data) is None, name
+    monkeypatch.setattr(sys.modules[__name__], "_is_text_with_stray_nuls", lambda data: False)
+    assert wide_encoding(data) is not None, (
+        f"{name} no longer reads as wide text even without the stray-NUL rule, so "
+        "it no longer tests that rule"
     )
 
 
