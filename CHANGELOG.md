@@ -74,10 +74,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   fastapi 0.165.0, starlette 1.10.0 and uvicorn 0.54.0, the versions now locked, a client
   that went on streaming a chunked body after reading the 413 had over 20,000 MiB accepted
   in 8 seconds, and one that had declared a 10^15-byte `Content-Length` over 6,000 MiB.
-  With the header the same clients' next write was reset, a request pipelined behind a 413
-  is no longer answered, and `Expect: 100-continue` still gets the 413 before any body is
-  sent. A client still uploading when the 413 is sent may see the reset instead of the
-  413: on Windows with the earlier pins, one that had sent `Connection: close` itself did;
+  With the header the same clients' writes were reset after at most eight more 64 KiB
+  writes in each of 14 runs, a request pipelined behind a 413 is no longer answered, and
+  `Expect: 100-continue` still gets the 413 before any body is sent. A client still
+  uploading when the 413 is sent may see the reset instead of the 413: on Windows with
+  the earlier pins, one that had sent `Connection: close` itself did;
   on Linux with the new pins, one that streamed without pausing read the 413 in each of
   three runs before its writes were reset. Starlette's 400 to a foreign `Host` does not
   close the connection, so after it uvicorn still reads and discards whatever body the
