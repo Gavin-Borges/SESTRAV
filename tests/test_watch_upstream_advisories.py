@@ -1429,6 +1429,51 @@ def test_a_patched_list_doubt_another_entry_answers_adds_no_row(
     assert "UNDETERMINED 0 row(s)" in out
 
 
+# Entry 2's patched list, the pin, and the rule entry 2 reads against `= 2.0, < 3.0`.
+# F1 and F2 are the fixtures of the outside review of 8ea736b9; the last is the same layout
+# above the range. Entry 1, `>= 1.0`, holds every pin here.
+_ONE_VERSION_DOUBTS = [
+    ("1.8.2, 1.7.4, see notes", "1.7.0", "below-range-patched-above-pin"),  # F1
+    ("1.8.2, 1.7.4, see notes", "1.7.4", "below-range-patched-above-pin"),  # F1
+    ("1.8.2, 1.7.4, 1.6.9", "1.7.0", "below-range-patched-above-pin"),  # F2
+    ("1.8.2, 1.7.4, 1.6.9", "1.7.4", "single-version-pin-unproven"),  # F2
+    ("3.6", "3.5", "above-range-patched-unresolved"),
+]
+
+
+@pytest.mark.parametrize(("patched", "pinned", "rule"), _ONE_VERSION_DOUBTS)
+def test_an_acceptance_never_hides_the_doubt_of_an_entry_naming_one_version(
+    tmp_path, capsys, patched, pinned, rule
+):
+    # An `= X` entry says which release upstream assessed, so its doubt stays beside the
+    # accepted row whichever rule left it open. The below-range rule is tested before
+    # single-version-pin-unproven, so with F2 the pin that IS the fix on its own line (1.7.4)
+    # and the more doubtful 1.7.0 read different rules: both must fail the run.
+    locks = write_tree(tmp_path, {"a.txt": [f"six=={pinned}"]}, {"six": "o/r"},
+                       accepted=_acceptance(GHSA_A, "six", "a.txt"))
+    listing = [adv(GHSA_A, vuln("six", ">= 1.0"), vuln("six", "= 2.0, < 3.0", patched))]
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": listing})
+    assert code == 1, out
+    doubts = [line for line in out.splitlines() if line.startswith(f"UNDETERMINED {GHSA_A}")]
+    assert len(doubts) == 1 and f"rule={rule}" in doubts[0], out
+    assert any(line.startswith(f"IN_RANGE     {GHSA_A}") and "ACCEPTED in 1 of 1" in line
+               for line in out.splitlines()), out
+
+
+@pytest.mark.parametrize(("patched", "pinned"), [case[:2] for case in _ONE_VERSION_DOUBTS])
+def test_without_an_equals_clause_the_same_layout_is_still_answered(
+    tmp_path, capsys, patched, pinned
+):
+    # The control: entry 2 without its `= X` clause. Its doubt asks only whether a pin
+    # outside its range is affected, which entry 1 answers, so the acceptance clears the run.
+    locks = write_tree(tmp_path, {"a.txt": [f"six=={pinned}"]}, {"six": "o/r"},
+                       accepted=_acceptance(GHSA_A, "six", "a.txt"))
+    listing = [adv(GHSA_A, vuln("six", ">= 1.0"), vuln("six", ">= 2.0, < 3.0", patched))]
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": listing})
+    assert code == 0, out
+    assert "UNDETERMINED 0 row(s)" in out
+
+
 # --------------------------------------------------------------------------- lock lines
 
 

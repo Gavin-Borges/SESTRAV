@@ -202,12 +202,18 @@ When one advisory has several entries for the same package, the strongest verdic
 in the order IN_RANGE, UNDETERMINED, UNPARSABLE, FIXED. One doubt is also kept: beside an
 IN_RANGE row, the strongest UNDETERMINED or UNPARSABLE row of another entry is reported
 as a second row, so accepting the advisory cannot hide it. The exceptions are
-above-range-patched-unresolved and below-range-patched-above-pin: each asks only whether
-a pin outside one entry's range is still affected, and the IN_RANGE entry answers that.
-The three single-version-pin-* rules are not excepted, although the same argument could
-be made for them: an `= X` entry says which release upstream assessed, and the watch
-keeps that doubt in view. The cost is that an advisory mixing such an entry with the one
-that holds the pin cannot be cleared by acceptance alone.
+above-range-patched-unresolved and below-range-patched-above-pin, for an entry whose range
+carries no `= X` clause: each asks only whether a pin outside one entry's range is still
+affected, and the IN_RANGE entry answers that. The three single-version-pin-* rules are
+not excepted, nor are those two for an entry whose range carries an `= X` clause, although
+the same argument could be made for them: an `= X` entry says which release upstream
+assessed, and the watch keeps that doubt in view whichever rule left the entry open. The
+range decides this, not the rule, since those two rules are tested before
+single-version-pin-unproven: against `= 2.0, < 3.0` patched `1.8.2, 1.7.4, 1.6.9`, the
+pin 1.7.0 reads below-range-patched-above-pin and 1.7.4 single-version-pin-unproven, and
+an acceptance hides neither. The cost is that an advisory mixing such an entry with the
+one that holds the pin cannot be cleared by acceptance alone, whichever rule that entry's
+row reads.
 
 FEED VISIBILITY (--feed)
 ------------------------
@@ -317,8 +323,11 @@ BELOW_RANGE_RULE = "below-range-patched-above-pin"
 # Doubts about a pin OUTSIDE one entry's range, answered when another entry holds the pin.
 # The single-version-pin-* rules are left out on purpose, though the same argument could be
 # made for them: an `= X` entry says which release upstream assessed, and the watch keeps
-# that doubt beside an accepted row. Widening this set is a maintainer decision, since it
-# lets an acceptance clear more.
+# that doubt beside an accepted row. So neither of these two is answered for an entry whose
+# range carries an `= X` clause (_answered_by_in_range): both are tested before
+# single-version-pin-unproven, and which rule fires first must not decide what an
+# acceptance hides. Widening this set is a maintainer decision, since it lets an acceptance
+# clear more.
 _ANSWERED_BY_IN_RANGE = frozenset({ABOVE_RANGE_RULE, BELOW_RANGE_RULE})
 
 NAME_MATCH = "NAME"
@@ -1192,8 +1201,18 @@ def _reported(rows: Sequence[Row]) -> list[Row]:
     if best.status != IN_RANGE:
         return [best]
     doubts = [row for row in rows if row.status in (UNDETERMINED, UNPARSABLE)
-              and rule_name(row.rule) not in _ANSWERED_BY_IN_RANGE]
+              and not _answered_by_in_range(row)]
     return [best, max(doubts, key=_strength)] if doubts else [best]
+
+
+def _answered_by_in_range(row: Row) -> bool:
+    """Whether another entry's IN_RANGE row answers this row's doubt (_ANSWERED_BY_IN_RANGE).
+
+    Never for an entry whose range carries an `= X` clause, whichever rule left it open.
+    Only a row whose rule is in that set gets that far, and classify() has read its range.
+    """
+    return (rule_name(row.rule) in _ANSWERED_BY_IN_RANGE
+            and not any(op == "==" for op, _ in parse_range(row.range_text)[0]))
 
 
 def annotate_acceptances(
