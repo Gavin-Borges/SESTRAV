@@ -22,7 +22,8 @@ Security
   MHCflurry or its model data by the verified route in README.md ("MHCflurry model data").
 - No shell=True, no eval()/exec(), no arbitrary code paths.
 - A request whose Host header is not on _ALLOWED_HOSTS gets 400 (DNS rebinding).
-- A request body over _MAX_REQUEST_BODY_BYTES gets 413 and is read no further.
+- A request body over _MAX_REQUEST_BODY_BYTES gets 413 with Connection: close, so the
+  server closes the connection once the 413 is sent instead of reading on.
 
 Performance
 -----------
@@ -476,10 +477,13 @@ async def lifespan(app: FastAPI):
 # Request body size cap
 # ---------------------------------------------------------------------------
 # Nothing else bounds a request body: uvicorn sets no body-size limit and
-# Starlette's Request.body() reads every chunk. Measured on the locked fastapi
-# 0.163.2, starlette 1.3.1 and uvicorn 0.54.0 before this cap, a 64 MiB /score
-# body with an oversized "sequence" was read in full, sent with or without
-# Content-Length, and answered 422 with that value echoed, 64.0 MiB long.
+# Starlette's Request.body() reads every chunk. Measured on fastapi 0.163.2,
+# starlette 1.3.1 and uvicorn 0.54.0, the versions locked before this cap, a
+# 64 MiB /score body with an oversized "sequence" was read in full, sent with or
+# without Content-Length, and answered 422 with that value echoed, 64.0 MiB
+# long. fastapi 0.165.0, locked since, has a max_body_size option that is off
+# unless set, and this app does not set it: on those pins, with this cap taken
+# out, a 4 MiB body was still read in full and echoed.
 #
 # PeptideInput bounds what the model reads, not the body: unknown keys are
 # ignored, whitespace is free and a key may repeat. The longest body carrying
@@ -498,6 +502,14 @@ _ASGIApp = Callable[[_ASGIScope, _ASGIReceive, _ASGISend], Awaitable[None]]
 
 
 async def _send_plain_text(send: _ASGISend, status_code: int, text: str) -> None:
+    """Sends a refusal that closes the connection.
+
+    Every caller answers before the request body has been read in full. On a
+    keep-alive connection uvicorn otherwise goes on reading and discarding
+    whatever body the client still sends, with no limit; given Connection: close,
+    it closes the connection once the response is sent. A client still uploading
+    may then see the connection reset instead of reading the response.
+    """
     body = text.encode("ascii")
     await send(
         {
@@ -506,6 +518,7 @@ async def _send_plain_text(send: _ASGISend, status_code: int, text: str) -> None
             "headers": [
                 (b"content-type", b"text/plain; charset=utf-8"),
                 (b"content-length", str(len(body)).encode("ascii")),
+                (b"connection", b"close"),
             ],
         }
     )
@@ -520,7 +533,8 @@ class BodySizeLimitMiddleware:
     body is read here, counted chunk by chunk, and 413 is sent as soon as the
     count passes the cap, whatever Content-Length said or whether it was sent.
     The app is called only with a complete body within the cap, replayed as
-    one message, so it has never started a response when a 413 is sent.
+    one message, so it has never started a response when a 413 is sent. Each
+    refusal closes the connection (see _send_plain_text).
     """
 
     def __init__(self, app: _ASGIApp, max_body_bytes: int) -> None:
@@ -589,8 +603,10 @@ app = FastAPI(
 
 # Added before TrustedHostMiddleware on purpose: add_middleware puts each new
 # middleware outside those already added, so the Host check below runs first.
-# A foreign Host gets 400 with its body unread, whatever its size, and only a
-# loopback Host's body is counted here.
+# A foreign Host gets 400 before the app reads any of its body, whatever its
+# size, and only a loopback Host's body is counted here. That 400 is
+# Starlette's and does not close the connection, so on keep-alive uvicorn goes
+# on reading and discarding whatever body the client still sends.
 app.add_middleware(BodySizeLimitMiddleware, max_body_bytes=_MAX_REQUEST_BODY_BYTES)
 
 # Host header allow-list (DNS rebinding). Binding to 127.0.0.1 keeps other

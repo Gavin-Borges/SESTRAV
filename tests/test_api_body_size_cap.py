@@ -1,10 +1,12 @@
 """api/main.py answers 413 to a request body over _MAX_REQUEST_BODY_BYTES.
 
 Nothing else in the stack bounds a request body: uvicorn has no body-size option
-and Starlette's Request.body() reads every chunk. Measured on the locked fastapi
-0.163.2, starlette 1.3.1 and uvicorn 0.54.0 before the cap, a 64 MiB /score body
-whose "sequence" was the oversized field was read in full, with or without
-Content-Length, and answered 422 with that value echoed back, 64.0 MiB long.
+and Starlette's Request.body() reads every chunk. Measured on fastapi 0.163.2,
+starlette 1.3.1 and uvicorn 0.54.0, the versions locked before the cap, a 64 MiB
+/score body whose "sequence" was the oversized field was read in full, with or
+without Content-Length, and answered 422 with that value echoed back, 64.0 MiB long.
+fastapi 0.165.0, locked since, has a max_body_size option that is off unless set,
+and the app does not set it.
 
 PeptideInput bounds what the model reads, not the body: unknown keys are ignored,
 whitespace is free and a key may repeat. The longest body that carries only the two
@@ -12,7 +14,9 @@ fields is 229 bytes (every character escaped), so the 16 KiB cap refuses nothing
 valid request needs. BodySizeLimitMiddleware refuses a declared Content-Length over
 the cap before reading anything, counts the body otherwise, and calls the app only
 with a complete body within the cap, so a 413 can never follow a response the app
-had started. It sits inside TrustedHostMiddleware, so a foreign Host still gets 400.
+had started. Each of its refusals carries Connection: close, so uvicorn closes the
+connection instead of reading on. It sits inside TrustedHostMiddleware, so a foreign
+Host still gets 400.
 
 Requests are driven through api_main.app as raw ASGI calls, as in
 tests/test_api_trusted_host.py; no model is loaded, so a request that passes the cap
@@ -283,10 +287,40 @@ def test_the_response_to_a_large_body_is_small(model_unloaded: None, framing: st
     assert len(response) < 100
 
 
+def _response_headers(server: _Server) -> list[tuple[bytes, bytes]]:
+    starts = [m for m in server.messages if m["type"] == "http.response.start"]
+    assert len(starts) == 1, server.messages
+    return [(bytes(name).lower(), bytes(value)) for name, value in starts[0]["headers"]]
+
+
+@pytest.mark.parametrize(
+    ("declared", "chunks", "expected"),
+    [
+        ([str(CAP + 1).encode("ascii")], [b"x" * (CAP + 1)], 413),
+        (None, [b"x" * 4096] * 5, 413),
+        ([b"abc"], [README_BODY], 400),
+    ],
+    ids=["declared-over-the-cap", "streamed-over-the-cap", "malformed-content-length"],
+)
+def test_every_refusal_closes_the_connection(
+    model_unloaded: None, declared: list[bytes] | None, chunks: list[bytes], expected: int
+) -> None:
+    """Each refusal is sent before the body has been read in full. Without
+    `connection: close`, uvicorn keeps a keep-alive connection open after it and reads
+    and discards whatever body the client goes on sending, with no limit; given the
+    header, it closes the connection once the response is sent."""
+    status, _, server = _through_app(_scope(declared), chunks)
+    assert status == expected
+    assert (b"connection", b"close") in _response_headers(server)
+
+
 def test_a_normal_request_is_unaffected(model_unloaded: None) -> None:
     status, response, server = _through_app(_scope(_declared(README_BODY)), [README_BODY])
     assert (status, json.loads(response)) == (503, HANDLER_503)
     assert server.receive_calls == 1
+    assert all(name != b"connection" for name, _ in _response_headers(server)), (
+        "a response the app sends must leave the connection to the server"
+    )
 
 
 def test_a_get_without_a_body_is_unaffected(model_unloaded: None) -> None:

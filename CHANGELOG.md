@@ -56,16 +56,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the body as it arrives and answers 413 once the count passes the cap, whatever
   `Content-Length` said. The app is called only with a complete body within the cap, so a
   413 never follows a response the app had started. The middleware runs inside
-  `TrustedHostMiddleware`, so a foreign `Host` still gets 400 with its body unread. On the
-  same stack after the change, 64 MiB bodies sent with `Content-Length` or chunked got a
-  39-byte 413 and the server's peak working set was 63.4 MiB, and a body at the cap reached
-  `/score`, whose 422 echo is now bounded by the cap. A client still uploading when the 413
-  is sent saw a connection reset instead of the 413 if it had sent `Connection: close`,
-  because uvicorn then closes the socket at once; with keep-alive it read the 413, and with
-  `Expect: 100-continue` it got the 413 before sending any body. No setting widens the cap.
-  `tests/test_api_body_size_cap.py` drives the ASGI app and the middleware directly, and
-  pins the constant and the middleware order. Only the body is bounded: slow senders and
-  many concurrent requests were not measured.
+  `TrustedHostMiddleware`, so a foreign `Host` still gets 400 before the app reads any of
+  its body. On the same stack after the change, 64 MiB bodies sent with `Content-Length`
+  or chunked got a 39-byte 413 and the server's peak working set was 63.4 MiB, and a body
+  at the cap reached `/score`, whose 422 echo is now bounded by the cap. Each of the
+  middleware's refusals carries `Connection: close`, so uvicorn closes the connection once
+  the response is sent. Without the header it kept a keep-alive connection open and read
+  and discarded whatever body the client went on sending, without limit: on Linux with
+  fastapi 0.165.0, starlette 1.10.0 and uvicorn 0.54.0, the versions now locked, a client
+  that went on streaming a chunked body after reading the 413 had over 20,000 MiB accepted
+  in 8 seconds, and one that had declared a 10^15-byte `Content-Length` over 6,000 MiB.
+  With the header the same clients' next write was reset, a request pipelined behind a 413
+  is no longer answered, and `Expect: 100-continue` still gets the 413 before any body is
+  sent. A client still uploading when the 413 is sent may see the reset instead of the
+  413: on Windows with the earlier pins, one that had sent `Connection: close` itself did;
+  on Linux with the new pins, one that streamed without pausing read the 413 in each of
+  three runs before its writes were reset. Starlette's 400 to a foreign `Host` does not
+  close the connection, so after it uvicorn still reads and discards whatever body the
+  client goes on sending: over 20,000 MiB in 8 seconds on the same stack. No setting
+  widens the cap. `tests/test_api_body_size_cap.py` drives the ASGI app and the middleware
+  directly, checks that every refusal closes the connection and that a response the app
+  sends does not, and pins the constant and the middleware order. Only the body is
+  bounded: slow senders and many concurrent requests were not measured.
 - **The demo's WebSocket now refuses any `Host` other than `localhost` and `127.0.0.1`, so
   a web page re-pointed at loopback by DNS rebinding no longer gets a demo session.**
   Binding `127.0.0.1` keeps other hosts out but not a page the local user visits: once the
