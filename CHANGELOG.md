@@ -725,6 +725,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the override's return.
 
 ### Fixed
+- **`.dockerignore` now keeps `__pycache__` directories and `.pyc` files out of the build
+  context at any depth, not only at its root.** Docker matches each pattern from the root
+  of the context, and its `*` and `?` stop at a `/`, so the bare `__pycache__` and `*.pyc`
+  rules matched only top-level entries, while `**` matches any number of directories,
+  including none (Docker's build-context documentation, `.dockerignore` files). The two
+  rules now read `**/__pycache__` and `**/*.pyc`. With the `.dockerignore` matcher in
+  `tests/test_images_install_only_hashed_dependencies.py`, none of the 22 sources the
+  three Dockerfiles copy changes verdict, and a new test there refuses bytecode at the
+  root and under `api/`, `src/` and `functions/` while still admitting `src/__init__.py`;
+  it fails on the old rules.
 - **The Dependabot render-lockfile guard in `.github/workflows/dependency-lockfile-check.yml`
   now runs when the freshness check before it fails, which is the case Dependabot pull
   requests reach.** The `Block Dependabot from editing the hand-maintained render lockfile`
