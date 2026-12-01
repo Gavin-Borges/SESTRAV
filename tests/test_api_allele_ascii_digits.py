@@ -48,17 +48,23 @@ NON_ASCII_DIGIT_ZEROS = {
 
 
 def _non_ascii_allele(zero: int, shape: str) -> str:
-    """HLA-A*02:01 with every digit, or only the 2, taken from the block at `zero`."""
+    """HLA-A*02:01 with every digit, only the 2 ("mixed") or only the final 1
+    ("mixed_second") taken from the block at `zero`. The last shape keeps the check
+    on the second digit pair from going untested."""
     d0, d1, d2 = chr(zero), chr(zero + 1), chr(zero + 2)
     if shape == "full":
         return "HLA-A*" + d0 + d2 + ":" + d0 + d1
+    if shape == "mixed_second":
+        return "HLA-A*02:0" + d1
     return "HLA-A*0" + d2 + ":01"
 
+
+SHAPES = ("full", "mixed", "mixed_second")
 
 NON_ASCII_CASES = [
     pytest.param(zero, shape, id=f"{name}-{shape}")
     for name, zero in NON_ASCII_DIGIT_ZEROS.items()
-    for shape in ("full", "mixed")
+    for shape in SHAPES
 ]
 
 # The README's /score example, then the ten alleles of the fixed binding panel,
@@ -116,7 +122,7 @@ def test_canonical_alleles_are_still_accepted(allele: str) -> None:
     + [
         _non_ascii_allele(zero, shape)
         for zero in NON_ASCII_DIGIT_ZEROS.values()
-        for shape in ("full", "mixed")
+        for shape in SHAPES
     ],
 )
 def test_pydantic_and_python_re_give_the_same_verdict(allele: str) -> None:

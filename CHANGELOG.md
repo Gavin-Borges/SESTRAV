@@ -144,14 +144,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   predictor has no sequence for. The pattern now reads `[0-9]` where it read `\d`, so such
   an allele is answered 422 before anything is scored; canonical alleles such as
   `HLA-A*02:01` still pass. `tests/test_api_allele_ascii_digits.py` checks digits from those
-  five blocks, in both shapes, against pydantic, against `re.fullmatch` and through the
-  app, and pins the pattern string: putting `\d` back fails 41 of its 84 tests, and adding
-  U+0660 to U+0669 to the class fails 9. The change also shortens the longest two-field
-  body in the request-body cap entry above from 253 bytes to 229: the old figure counted
-  each allele digit as a twelve-byte surrogate-pair escape of a digit outside the BMP,
-  which only `\d` admitted, where an ASCII digit's escape is six bytes. The cap is still
-  more than 64 times the longest body, and `tests/test_api_body_size_cap.py` now builds the
-  229-byte body, checks it validates, and checks that the 253-byte one is refused.
+  five blocks, as every digit, one digit of the first pair or one of the second, against
+  pydantic, against `re.fullmatch` and through the app, and pins the pattern string:
+  putting `\d` back fails 61 of its 114 tests, putting it back in the second pair alone
+  fails 21, and adding U+0660 to U+0669 to the class fails 13. The change also shortens
+  the longest two-field body in the request-body cap entry above from 253 bytes to 229:
+  the old figure counted each allele digit as a twelve-byte surrogate-pair escape of a
+  digit outside the BMP, which only `\d` admitted, where an ASCII digit's escape is six
+  bytes. The cap is still more than 64 times the longest body, and
+  `tests/test_api_body_size_cap.py` now builds the 229-byte body, checks it validates, and
+  checks that the 253-byte one is refused.
 - **`SECURITY.md`'s anyio risk acceptance (GHSA-g36m-r6gw-cj73) records a weekly
   re-review, made on 2026-11-29 (UTC), one day after the first date the entry set.**
   anyio still has no release after 4.16.0, and none carries the fix; the advisory is
