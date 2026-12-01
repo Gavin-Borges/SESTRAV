@@ -17,6 +17,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **Pull-request diffs now show the JSON files that hold the reference a gate checks
+  other files against, which `.gitattributes` had collapsed along with every other JSON
+  file.** Its `*.json linguist-generated=true` marks every JSON file generated, and GitHub
+  hides a generated file's diff by default (GitHub Docs, "Customizing how changed files
+  appear on GitHub"), so a change to such a file was collapsed exactly where a weakening of
+  its gate would be reviewed. Lines at the end of `.gitattributes` unmark them with
+  `-linguist-generated`, the form that page gives, and `git check-attr` now reports them
+  `unset`: `docs/line_citations.json` (`scripts/check_doc_line_citations.py`),
+  `docs/qualifier_bindings.json` (`scripts/check_qualifier_bindings.py`),
+  `data/immunogenicity_dataset_v5_provenance.json` (`tools/check_dataset_provenance.py`),
+  `docs/strict_typing_ratchet.json` (`tools/check_strict_typing.py`),
+  `data/validation_baselines.json` (the baseline `src/continuous_validation.py` compares
+  against in `.github/workflows/iedb_benchmark.yml`), and every file that
+  `scripts/check_digest_portability.py` reads for recorded digests, through five glob
+  lines copied from its `PATTERNS`. The set was found by running `git check-attr` over
+  every tracked JSON file and searching the workflows, `scripts/` and `tools/` for each
+  name; the digest files needed that gate's own patterns, because it selects them by
+  glob. `docs/sbom.json`, which `tools/check_sbom_freshness.py` checks against an
+  artifact generated from the lockfile, stays collapsed. A new test,
+  `tests/test_gate_json_files_show_in_pr_diffs.py`, checks with `git check-attr`, reading
+  the index with the system and per-user attribute files switched off, that exactly these
+  files are unmarked, that none is marked binary, and that the SBOM stays collapsed; it
+  fails on the old `.gitattributes`.
 - **The guard against untargeted bandit suppressions now also refuses three forms that
   name a test but that bandit reads as a blanket: `# nosecurity`, an id bandit does not
   know such as `# nosec B999`, and a comma-joined run such as `# nosec B602,B999`.**
