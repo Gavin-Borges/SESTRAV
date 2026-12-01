@@ -16,7 +16,9 @@ Each discovery rule here was read from the tool, at the version this repository 
   keeps argparse's default `allow_abbrev`, so `--excl`, `-x./src/` and `-llx` all set
   it and the last one given wins. The step's command line is therefore read back out
   of the workflow through a parser declaring bandit's options, and the value bandit
-  would use is compared whole - see `bandit_exclusions`.
+  would use is compared whole - see `bandit_exclusions` - as is every other option on
+  that line, since `--exit-zero`, `-s` or `-c` silences the job with `-x` untouched -
+  see `bandit_command_differences`.
 * pytest 9.1.1, `locate_config` and `load_config_dict_from_file` in
   _pytest/config/findpaths.py: starting at each argument (tests/ for CI's
   `python -m pytest tests/`) and moving up through its parents, the first directory
@@ -345,6 +347,9 @@ def stray_ruff_configs(paths: Iterable[str], contents: Mapping[str, str]) -> lis
 # The value of the -x argument of the bandit step in .github/workflows/security.yml.
 BANDIT_EXCLUDE_LIST = "./tests/,./.ci_test_venv/,./.venv/,./build/"
 BANDIT_EXCLUDE_ARG = f"-x {BANDIT_EXCLUDE_LIST}"
+# That step's whole command line, which `bandit_command_differences` compares option by
+# option, -x included.
+PINNED_BANDIT_COMMAND = f"bandit -r . -ll {BANDIT_EXCLUDE_ARG}"
 # Its trees as path prefixes, less tests/, which is the suite itself.
 UNSCANNED_TREES = tuple(
     entry[2:] for entry in BANDIT_EXCLUDE_LIST.split(",") if entry != "./tests/"
@@ -447,23 +452,90 @@ def bandit_exclusions(workflow: str) -> list[str | None]:
     file, from an action, or by a path such as `.venv/bin/bandit` - yields no value,
     which is not the pinned one.
 
-    Only the exclusion is read: bandit's other options (its targets, `-c`, whose
-    `exclude_dirs` bandit adds to `-x`, `--ini`, the levels, `-t`, `-s`, `-p`,
-    `--exit-zero`, and `-h` and `--version`, on which bandit exits 0 without scanning)
-    and the step around the command (its `shell`, `if` and `continue-on-error`) are not
-    compared.
+    Only the exclusion is returned here. bandit's other options are compared by
+    `bandit_command_differences`, and the step's and job's `continue-on-error` by
+    `bandit_step_failure_policy`; the rest of the step (its `shell` and `if`) is not.
     """
-    values: list[str | None] = []
-    for script in _run_scripts(yaml.safe_load(workflow)):
-        for line in script.replace("\\\n", "").split("\n"):
-            words = re.split(r"[ \t]+", line.strip(" \t"))
-            if "bandit" not in words:
-                continue
-            if not all(PLAIN_SHELL_WORD.fullmatch(word) for word in words):
-                raise ValueError(f"a bandit command line the shell would rewrite: {line!r}")
-            args = _bandit_parser().parse_args(words[words.index("bandit") + 1 :])
-            values.append(args.exclude)
-    return values
+    return [args.exclude for args in bandit_commands(workflow)]
+
+
+def _bandit_command_lines(script: str) -> Iterator[list[str]]:
+    """The words after `bandit` on each bandit command line of one `run:` script."""
+    for line in script.replace("\\\n", "").split("\n"):
+        words = re.split(r"[ \t]+", line.strip(" \t"))
+        if "bandit" not in words:
+            continue
+        if not all(PLAIN_SHELL_WORD.fullmatch(word) for word in words):
+            raise ValueError(f"a bandit command line the shell would rewrite: {line!r}")
+        yield words[words.index("bandit") + 1 :]
+
+
+def bandit_commands(workflow: str) -> list[argparse.Namespace]:
+    """Each bandit command in `workflow`'s steps, parsed as `bandit_exclusions` describes."""
+    return [
+        _bandit_parser().parse_args(words)
+        for script in _run_scripts(yaml.safe_load(workflow))
+        for words in _bandit_command_lines(script)
+    ]
+
+
+def bandit_command_differences(workflow: str) -> list[dict[str, tuple[object, object]]]:
+    """For each bandit command in `workflow`, the options it sets otherwise than
+    PINNED_BANDIT_COMMAND, as {option: (pinned value, workflow value)}.
+
+    An empty dict is the pinned command, in any spelling bandit's parser reads the same
+    way (`--recursive`, `-l -l`, `--exclude=`, options in another order). Every value
+    the parser produces is compared - the targets, `-r`, the `-l` and `-i` counts, `-x`
+    and every other option at its default - because `-x` is not the only way to pass a
+    scan that should fail. Measured with bandit 1.9.4 on a planted B307 (MEDIUM
+    severity) that the pinned command fails with rc 1: `--exit-zero` (or `--exi`) exits
+    0 with the finding still reported; `-s`, `-t`, `-c` (its `skips`, or its
+    `exclude_dirs`, which bandit adds to `-x`), `--ini`, `-lll`, a dropped `-r`, a
+    narrowed target, and an extra target holding a `.bandit` each exit 0 with nothing
+    reported; and `-h` and `--version` exit 0 without scanning. A planted B608 (LOW
+    confidence) still fails under `-i` and exits 0 under `-ii`.
+
+    One pair it cannot tell apart: a bare `-o` parses as None, as no `-o` does. bandit
+    1.9.4 crashes on it with rc 1, so it fails the job rather than silencing it.
+    """
+    pinned = vars(_bandit_parser().parse_args(PINNED_BANDIT_COMMAND.split()[1:]))
+    names = {
+        action.dest: "/".join(action.option_strings) or action.dest
+        for action in _bandit_parser()._actions
+    }
+    return [
+        {
+            names[dest]: (pinned[dest], value)
+            for dest, value in vars(args).items()
+            if value != pinned[dest]
+        }
+        for args in bandit_commands(workflow)
+    ]
+
+
+# Separate from the command line: whether GitHub lets the bandit step fail at all.
+def bandit_step_failure_policy(workflow: str) -> list[tuple[str, object, object]]:
+    """For each step whose `run:` holds a bandit command: its job's id, then the job's
+    and the step's `continue-on-error`, False where unset.
+
+    A step with `continue-on-error: true` does not fail its job when its command exits
+    non-zero (security.yml's advisory steps rely on exactly that), which passes a failed
+    scan as `--exit-zero` would, without touching the command line. The job's own key is
+    refused too. Compared as values, so an expression such as `${{ always() }}` differs.
+    """
+    found: list[tuple[str, object, object]] = []
+    for job_id, job in yaml.safe_load(workflow)["jobs"].items():
+        for step in job.get("steps", []):
+            run = step.get("run")
+            if isinstance(run, str) and list(_bandit_command_lines(run)):
+                found.append(
+                    (
+                        job_id,
+                        job.get("continue-on-error", False),
+                        step.get("continue-on-error", False),
+                    )
+                )
+    return found
 
 
 def tracked_in_unscanned_trees(paths: Iterable[str]) -> list[str]:
@@ -759,6 +831,24 @@ def test_the_excluded_trees_are_the_bandit_steps_own() -> None:
     assert UNSCANNED_TREES == (".ci_test_venv/", ".venv/", "build/")
 
 
+def test_the_bandit_step_runs_the_pinned_command_whole() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
+    differences = bandit_command_differences(workflow)
+    assert differences == [{}], (
+        f"the bandit step's command line is not {PINNED_BANDIT_COMMAND!r}; per bandit "
+        f"command, the options that differ as option: (pinned, workflow): {differences}"
+    )
+
+
+def test_neither_the_bandit_step_nor_its_job_continues_on_error() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
+    policy = bandit_step_failure_policy(workflow)
+    assert policy == [("bandit", False, False)], (
+        "expected one bandit step, in job `bandit`, with continue-on-error unset or false "
+        f"on both the job and the step; found (job, job's, step's): {policy}"
+    )
+
+
 def test_the_live_tree_tracks_nothing_in_an_unscanned_tree(tracked: list[str]) -> None:
     stray = tracked_in_unscanned_trees(tracked)
     assert stray == [], f"bandit's -x list keeps these out of the scan: {stray}"
@@ -1038,9 +1128,6 @@ def test_bandit_exclusion_check_reads_only_a_bandit_command_line(
     assert bandit_exclusions(line) == expected
 
 
-PINNED_BANDIT_COMMAND = f"bandit -r . -ll {BANDIT_EXCLUDE_ARG}"
-
-
 # Spellings bandit's parser accepts after the pinned -x. For each, bandit 1.9.4's own
 # parser on CPython 3.11.15 ends up excluding ./src/ alone, while the regex reader this
 # replaced returned the pinned value alone, so the equality passed.
@@ -1096,6 +1183,111 @@ def test_bandit_exclusion_check_refuses_a_command_line_it_cannot_read(
 ) -> None:
     with pytest.raises(ValueError, match=reason):
         bandit_exclusions(workflow)
+
+
+# Command lines that keep the pinned -x, so `bandit_exclusions` returns the pinned value
+# and the -x check alone passes them, each with the one option the whole comparison
+# names. What bandit 1.9.4 does with each is in `bandit_command_differences`.
+@pytest.mark.parametrize(
+    ("command", "option"),
+    [
+        pytest.param(f"{PINNED_BANDIT_COMMAND} --exit-zero", "--exit-zero", id="exit_zero"),
+        pytest.param(f"{PINNED_BANDIT_COMMAND} --exi", "--exit-zero", id="exit_zero_abbrev"),
+        pytest.param(f"{PINNED_BANDIT_COMMAND} -s B602", "-s/--skip", id="skip"),
+        pytest.param(f"{PINNED_BANDIT_COMMAND} -t B101", "-t/--tests", id="tests"),
+        pytest.param(f"{PINNED_BANDIT_COMMAND} -c b.yaml", "-c/--configfile", id="configfile"),
+        pytest.param(f"{PINNED_BANDIT_COMMAND} --ini x.ini", "--ini", id="ini"),
+        pytest.param(f"bandit -r . other -ll {BANDIT_EXCLUDE_ARG}", "targets", id="extra_target"),
+        pytest.param(f"bandit -r src -ll {BANDIT_EXCLUDE_ARG}", "targets", id="narrowed_target"),
+        pytest.param(f"bandit . -ll {BANDIT_EXCLUDE_ARG}", "-r/--recursive", id="dropped_r"),
+        pytest.param(f"bandit -r . -lll {BANDIT_EXCLUDE_ARG}", "-l/--level", id="extra_l"),
+        pytest.param(f"bandit -r . -l {BANDIT_EXCLUDE_ARG}", "-l/--level", id="dropped_l"),
+        pytest.param(f"{PINNED_BANDIT_COMMAND} -i", "-i/--confidence", id="confidence"),
+        pytest.param(f"{PINNED_BANDIT_COMMAND} -ii", "-i/--confidence", id="confidence_twice"),
+        pytest.param(f"{PINNED_BANDIT_COMMAND} --version", "--version", id="version"),
+        pytest.param(f"{PINNED_BANDIT_COMMAND} -h", "-h/--help", id="help"),
+    ],
+)
+def test_bandit_command_check_names_an_option_the_exclusion_check_misses(
+    command: str, option: str
+) -> None:
+    workflow = f"run: {command}\n"
+    assert bandit_exclusions(workflow) == [BANDIT_EXCLUDE_LIST]
+    assert [list(found) for found in bandit_command_differences(workflow)] == [[option]]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        pytest.param(PINNED_BANDIT_COMMAND, id="pinned"),
+        pytest.param(
+            f"bandit --recursive . --level --level --exclude={BANDIT_EXCLUDE_LIST}",
+            id="long_spellings",
+        ),
+        pytest.param(f"bandit -r . -l -l {BANDIT_EXCLUDE_ARG}", id="split_level"),
+        pytest.param(f"bandit {BANDIT_EXCLUDE_ARG} -ll -r .", id="reordered"),
+        # -x is action="store": the last one given is the one bandit uses.
+        pytest.param(f"bandit -r . -ll -x ./src/ {BANDIT_EXCLUDE_ARG}", id="overridden_x"),
+    ],
+)
+def test_bandit_command_check_reads_equivalent_spellings_as_the_pinned_command(
+    command: str,
+) -> None:
+    assert bandit_command_differences(f"run: {command}\n") == [{}]
+
+
+def test_bandit_command_check_names_a_changed_exclusion_with_both_values() -> None:
+    widened = f"run: {PINNED_BANDIT_COMMAND},./src/\n"
+    assert bandit_command_differences(widened) == [
+        {"-x/--exclude": (BANDIT_EXCLUDE_LIST, f"{BANDIT_EXCLUDE_LIST},./src/")}
+    ]
+
+
+def _bandit_job(job_extra: str = "", step_extra: str = "") -> str:
+    return (
+        "jobs:\n"
+        "  bandit:\n"
+        f"{job_extra}"
+        "    steps:\n"
+        "      - name: Run Bandit\n"
+        f"{step_extra}"
+        f"        run: {PINNED_BANDIT_COMMAND}\n"
+    )
+
+
+# The command line is the pinned one in every case; only continue-on-error moves.
+@pytest.mark.parametrize(
+    ("workflow", "expected"),
+    [
+        pytest.param(_bandit_job(), [("bandit", False, False)], id="unset"),
+        pytest.param(
+            _bandit_job(step_extra="        continue-on-error: false\n"),
+            [("bandit", False, False)],
+            id="step_false",
+        ),
+        pytest.param(
+            _bandit_job(step_extra="        continue-on-error: true\n"),
+            [("bandit", False, True)],
+            id="step_true",
+        ),
+        pytest.param(
+            _bandit_job(job_extra="    continue-on-error: true\n"),
+            [("bandit", True, False)],
+            id="job_true",
+        ),
+        pytest.param(
+            _bandit_job(step_extra="        continue-on-error: ${{ always() }}\n"),
+            [("bandit", False, "${{ always() }}")],
+            id="step_expression",
+        ),
+    ],
+)
+def test_bandit_failure_policy_check_reads_continue_on_error_on_step_and_job(
+    workflow: str, expected: list[tuple[str, object, object]]
+) -> None:
+    assert bandit_exclusions(workflow) == [BANDIT_EXCLUDE_LIST]
+    assert bandit_command_differences(workflow) == [{}]
+    assert bandit_step_failure_policy(workflow) == expected
 
 
 def test_unscanned_tree_check_flags_files_tracked_there() -> None:
