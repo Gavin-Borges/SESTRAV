@@ -17,6 +17,88 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **`api/main.py` now answers 400 to any request whose `Host` header is not `localhost`
+  or `127.0.0.1`, as a defence against DNS rebinding.** Binding the API to 127.0.0.1
+  keeps other machines out, not a web page the local user visits: a page that
+  re-resolves its own hostname to 127.0.0.1 would have its requests to the API treated
+  as same-origin by the browser, and could read every route. What was measured is the
+  server's half: started on 127.0.0.1 with the locked fastapi 0.163.2, starlette 1.3.1
+  and uvicorn 0.54.0, the API answered 200 to `Host: attacker.example:<port>` on
+  `/health`, `/model-card` and `/openapi.json`. That a browser completes such an attack
+  was not measured. A rebound request still carries the page's own hostname, so the app
+  now runs Starlette's `TrustedHostMiddleware`, through fastapi's re-export, allowing
+  those two names with or without a port; the same server then answered 400 to that Host
+  on those three routes and on `POST /score`. Every Host the repository sends to a running API is
+  on the list: the Compose healthcheck probes `http://localhost:8000/ready` and README.md
+  documents `http://localhost:8000`. Nothing calls the API by its Compose service name
+  (the demo makes no HTTP call), so no override was added, and a caller on `sestrav_net`
+  that used `api:8000` would get 400; README.md now says so, and that `0.0.0.0:8000` and
+  `[::1]:8000` get 400 too. How the middleware matches changed with the starlette pin.
+  Starlette 1.3.1 matched the Host up to its first colon exactly and case-sensitively, so
+  it allowed `localhost:evil` and refused `LOCALHOST`, and could not allow an IPv6 literal.
+  Starlette 1.10.0, the version now locked, reads the Host as a name and an optional
+  all-digit port and compares the name lowercased, so it refuses `localhost:evil`,
+  `localhost:` and `localhost:8000:9` and allows `LOCALHOST` and `Localhost:8000`, as
+  measured on Linux with fastapi 0.165.0 and uvicorn 0.54.0; it would allow `[::1]` if
+  listed, but the service listens on IPv4 only, so it is not; only spellings of the two
+  listed names are newly accepted. `tests/test_api_trusted_host.py` drives the ASGI app
+  with foreign, empty, missing and loopback Hosts, checks that the middleware is installed
+  once with exactly those two names, and checks the Compose healthcheck's own Host.
+  `docs/threat_model.md` gains row T9, and its section 1, its section 3 boundary row and
+  the demo's T8 row now point to it. The Streamlit demo is not covered by this change.
+- **`api/main.py` now answers 413 to a request body larger than 16 KiB (16,384 bytes), so
+  `/score` no longer reads, and echoes back, a body of any size.** Nothing in the stack
+  capped a request body: uvicorn 0.54.0 has no body-size setting and Starlette's
+  `Request.body()` reads every chunk. Measured on Windows with the locked fastapi 0.163.2,
+  starlette 1.3.1 and uvicorn 0.54.0, a 64 MiB `/score` body whose `sequence` was the
+  oversized field was read in full, sent with or without `Content-Length`, and answered 422
+  with that value echoed in a 64.0 MiB response, while the server process's peak working
+  set rose from 61.7 MiB to 318.1 MiB. `PeptideInput` bounds what the model reads, not the
+  body: unknown keys are ignored, whitespace is free and a key may repeat. The longest body
+  that carries only the two fields is 229 bytes, with every character written as a JSON
+  escape, and the README example is 47; the cap is more than 64 times the former. A new
+  pure-ASGI `BodySizeLimitMiddleware` answers 413 to a `Content-Length` over the cap before
+  reading any body and 400 to one that is repeated or not all digits; otherwise it counts
+  the body as it arrives and answers 413 once the count passes the cap, whatever
+  `Content-Length` said. Under uvicorn that 400 is defence in depth: h11 answers a signed,
+  non-numeric or over-20-digit `Content-Length`, or two different ones, with its own 400
+  before the app runs, and merges two identical ones into one. The app is called only
+  with a complete body within the cap, so a 413 never follows a response the app had
+  started. The middleware runs inside
+  `TrustedHostMiddleware`, so a foreign `Host` still gets 400 before the app reads any of
+  its body. On the same stack after the change, 64 MiB bodies sent with `Content-Length`
+  or chunked got a 39-byte 413 and the server's peak working set was 63.4 MiB, and a body
+  at the cap reached `/score`, whose 422 echo is now bounded by the cap. Each of the
+  middleware's refusals carries `Connection: close`, so uvicorn closes the connection once
+  the response is sent. Without the header it kept a keep-alive connection open and read
+  and discarded whatever body the client went on sending, without limit: on Linux with
+  fastapi 0.165.0, starlette 1.10.0 and uvicorn 0.54.0, the versions now locked, a client
+  that went on streaming a chunked body after reading the 413 had over 20,000 MiB accepted
+  in 8 seconds, and one that had declared a 10^15-byte `Content-Length` over 6,000 MiB.
+  With the header the same clients' writes were reset instead of being read without limit,
+  after no more than the socket buffers could hold; a request pipelined behind a 413 is no
+  longer answered, and `Expect: 100-continue` still gets the 413 before any body is sent. A
+  client still uploading when the 413 is sent may see the reset instead of the 413: on
+  Windows with the earlier pins, one that had sent `Connection: close` itself did; on Linux
+  with the new pins, one that streamed without pausing read the 413 in each of three runs
+  before its writes were reset. Starlette's 400 to a foreign `Host` sets no `Connection`
+  header, so `CloseOnUnreadBodyMiddleware`, the outermost of the app's own middleware, adds
+  `Connection: close` to any response passing through it that starts before the server has
+  handed over the request's final body message. Without it, after that 400 uvicorn read and
+  discarded whatever body the client went on sending: on the same stack, over 28,000 MiB of
+  chunked body in 8 seconds and, after a declared 10^15-byte `Content-Length`, over
+  6,500 MiB, in each of five runs. With it the client's writes were reset as after the 413,
+  and a foreign-`Host` 400 to a request with no body closes the connection too. A
+  response that starts after the whole body has been received is unchanged: two `/score`
+  requests pipelined in one write were both answered and neither response carried a
+  `Connection` header, and every `Host` measured in the entry above gets the same status
+  as before. The cap keeps its own `Connection: close`, because a 413 sent on the chunk
+  that completes the body comes after that final message. No setting widens the cap.
+  `tests/test_api_body_size_cap.py` drives the ASGI app, the cap and the outer wrapper
+  directly, checks that every refusal, the foreign-`Host` 400 included, carries one
+  `Connection: close` and that a response the app sends after the body carries none, and
+  pins the constant and the order of the three middlewares. Only the body is bounded:
+  slow senders and many concurrent requests were not measured.
 - **The demo's WebSocket now refuses any `Host` other than `localhost` and `127.0.0.1`, so
   a web page re-pointed at loopback by DNS rebinding no longer gets a demo session.**
   Binding `127.0.0.1` keeps other hosts out but not a page the local user visits: once the
@@ -104,6 +186,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   websockets 17.4 since #848, so the entry's 16.1.1 readings are as of 2026-11-28 and what
   it still accepts is the sans-I/O path 17.4 does not bound. The FastAPI service is not
   changed here.
+- **The scoring API's allele check admits ASCII digits only.** `api/main.py` validated the
+  `/score` allele against `^HLA-[AB]\*\d{2}:\d{2}$`, and pydantic's pattern check and
+  Python's `re` both read `\d` as any Unicode decimal digit. Measured from the previous tree
+  under Python 3.11.15 with pydantic 2.13.4, and under Python 3.13.15 with the versions
+  `requirements.txt` pins (fastapi 0.163.2, pydantic 2.14.4, mhcflurry 2.2.1): an allele
+  written with Arabic-Indic, extended Arabic-Indic, Devanagari, fullwidth or mathematical
+  bold digits, all of them or one among ASCII digits, passed validation, `POST /score`
+  answered 200 and the response echoed the string as sent. Nothing on the way converted it
+  to ASCII: mhcgnomes and mhcflurry kept its digits, and mhcflurry's presentation predictor
+  raised for it, so `binding_score` came back null, as it does for an ASCII allele the
+  predictor has no sequence for. The pattern now reads `[0-9]` where it read `\d`, so such
+  an allele is answered 422 before anything is scored; canonical alleles such as
+  `HLA-A*02:01` still pass. `tests/test_api_allele_ascii_digits.py` checks digits from those
+  five blocks, as every digit, one digit of the first pair or one of the second, against
+  pydantic, against `re.fullmatch` and through the app, and pins the pattern string:
+  putting `\d` back fails 61 of its 114 tests, putting it back in the second pair alone
+  fails 21, and adding U+0660 to U+0669 to the class fails 13. The change also shortens
+  the longest two-field body in the request-body cap entry above from 253 bytes to 229:
+  the old figure counted each allele digit as a twelve-byte surrogate-pair escape of a
+  digit outside the BMP, which only `\d` admitted, where an ASCII digit's escape is six
+  bytes. The cap is still more than 64 times the longest body, and
+  `tests/test_api_body_size_cap.py` now builds the 229-byte body, checks it validates, and
+  checks that the 253-byte one is refused.
 - **`SECURITY.md`'s anyio risk acceptance (GHSA-g36m-r6gw-cj73) records a weekly
   re-review, made on 2026-11-29 (UTC), one day after the first date the entry set.**
   anyio still has no release after 4.16.0, and none carries the fix; the advisory is

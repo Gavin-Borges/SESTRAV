@@ -655,6 +655,13 @@ curl -X POST "http://localhost:8000/score" \
 Both services bind to `127.0.0.1` only (loopback) to prevent unintended public
 exposure on shared research machines.  Model artifacts are mounted read-only.
 
+The API answers 400 to any `Host` header that does not name `localhost` or `127.0.0.1`
+(with or without a port), such as `0.0.0.0:8000`, `[::1]:8000` or `api:8000`, as a
+defence against DNS rebinding (`docs/threat_model.md`, T9); there is no setting that
+widens the list, so open it as `http://localhost:8000` or `http://127.0.0.1:8000`. It
+also answers 413 to a request body larger than 16 KiB (16,384 bytes); a `/score`
+request needs a few hundred bytes at most, and no setting raises the cap.
+
 
 
 | Virus | Antigens |
