@@ -41,7 +41,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   pin 2.5 is now IN_RANGE for `>= 2.0` and UNDETERMINED for `= 2.0`. Beside an IN_RANGE row,
   another entry's unread or unresolved row for the same advisory and pin is now reported
   too, so accepting the advisory cannot hide it; the two patched-version doubts about a
-  pin outside an entry's range are not, since the IN_RANGE entry answers them. Locks are
+  pin outside an entry's range are not, since the IN_RANGE entry answers them, unless the
+  doubting entry's own range carries an `= X` clause: such a doubt is then kept beside the
+  IN_RANGE row, accepted or not, so against `= 2.0, < 3.0` patched `1.8.2, 1.7.4, 1.6.9`,
+  beside an accepted `>= 1.0` entry, the pins 1.7.0 and 1.7.4 both fail the run, where
+  before only 1.7.4 did. The watch prints at most one doubt per advisory and pin, so in an
+  advisory with three or more entries the row shown for a pin can be a different entry's
+  than before; such a run fails either way. Locks are
   now read the way pip joins their lines, so indented or spaced pins and a second version
   of a package under another marker are checked, and a line that can install something
   other than one exact PEP 440 version of a named package (`===1.0.tar.gz` is a local file

@@ -1429,6 +1429,103 @@ def test_a_patched_list_doubt_another_entry_answers_adds_no_row(
     assert "UNDETERMINED 0 row(s)" in out
 
 
+# Entry 2's patched list, the pin, and the rule entry 2 reads against `= 2.0, < 3.0`.
+# F1 and F2 are the fixtures of the outside review of 8ea736b9; the last is the same layout
+# above the range. Entry 1, `>= 1.0`, holds every pin here.
+_ONE_VERSION_DOUBTS = [
+    ("1.8.2, 1.7.4, see notes", "1.7.0", "below-range-patched-above-pin"),  # F1
+    ("1.8.2, 1.7.4, see notes", "1.7.4", "below-range-patched-above-pin"),  # F1
+    ("1.8.2, 1.7.4, 1.6.9", "1.7.0", "below-range-patched-above-pin"),  # F2
+    ("1.8.2, 1.7.4, 1.6.9", "1.7.4", "single-version-pin-unproven"),  # F2
+    ("3.6", "3.5", "above-range-patched-unresolved"),
+]
+
+
+@pytest.mark.parametrize(("patched", "pinned", "rule"), _ONE_VERSION_DOUBTS)
+def test_an_acceptance_never_hides_the_doubt_of_an_entry_naming_one_version(
+    tmp_path, capsys, patched, pinned, rule
+):
+    # An `= X` entry says which release upstream assessed, so in these two-entry advisories
+    # its doubt stays beside the accepted row whichever rule left it open (with three or
+    # more entries, another entry's doubt can be the one printed: see the module docstring
+    # of tools/watch_upstream_advisories.py). The below-range rule is tested before
+    # single-version-pin-unproven, so with F2 the pin that IS the fix on its own line (1.7.4)
+    # and the more doubtful 1.7.0 read different rules: both must fail the run.
+    locks = write_tree(tmp_path, {"a.txt": [f"six=={pinned}"]}, {"six": "o/r"},
+                       accepted=_acceptance(GHSA_A, "six", "a.txt"))
+    listing = [adv(GHSA_A, vuln("six", ">= 1.0"), vuln("six", "= 2.0, < 3.0", patched))]
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": listing})
+    assert code == 1, out
+    doubts = [line for line in out.splitlines() if line.startswith(f"UNDETERMINED {GHSA_A}")]
+    assert len(doubts) == 1 and f"rule={rule}" in doubts[0], out
+    assert any(line.startswith(f"IN_RANGE     {GHSA_A}") and "ACCEPTED in 1 of 1" in line
+               for line in out.splitlines()), out
+
+
+@pytest.mark.parametrize(("patched", "pinned"), [case[:2] for case in _ONE_VERSION_DOUBTS])
+def test_without_an_equals_clause_the_same_layout_is_still_answered(
+    tmp_path, capsys, patched, pinned
+):
+    # The control: entry 2 without its `= X` clause. Its doubt asks only whether a pin
+    # outside its range is affected, which entry 1 answers, so the acceptance clears the run.
+    locks = write_tree(tmp_path, {"a.txt": [f"six=={pinned}"]}, {"six": "o/r"},
+                       accepted=_acceptance(GHSA_A, "six", "a.txt"))
+    listing = [adv(GHSA_A, vuln("six", ">= 1.0"), vuln("six", ">= 2.0, < 3.0", patched))]
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": listing})
+    assert code == 0, out
+    assert "UNDETERMINED 0 row(s)" in out
+
+
+def test_an_equals_clause_keeps_the_doubt_wherever_it_sits_in_the_range(tmp_path, capsys):
+    # F2 at 1.7.0 with `= X` as the range's LAST clause. Every range above puts it first,
+    # and two mutants of _answered_by_in_range, one reading only the first clause and one
+    # asking whether the range text starts with `=`, passed every other test here (an
+    # outside review, 2026-12-01, NIT-2). The below-range rule is one entry 1 answers, so
+    # only the `= X` clause keeps this row beside the accepted one.
+    rng, patched = "< 3.0, = 2.0", "1.8.2, 1.7.4, 1.6.9"
+    status, read = watch.classify(rng, patched, "1.7.0")
+    assert (status, watch.rule_name(read)) == ("UNDETERMINED", "below-range-patched-above-pin")
+    locks = write_tree(tmp_path, {"a.txt": ["six==1.7.0"]}, {"six": "o/r"},
+                       accepted=_acceptance(GHSA_A, "six", "a.txt"))
+    listing = [adv(GHSA_A, vuln("six", ">= 1.0"), vuln("six", rng, patched))]
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": listing})
+    assert code == 1, out
+    doubts = [line for line in out.splitlines() if line.startswith(f"UNDETERMINED {GHSA_A}")]
+    assert len(doubts) == 1, out
+    assert f'range="{rng}"' in doubts[0] and "rule=below-range-patched-above-pin" in doubts[0]
+    assert any(line.startswith(f"IN_RANGE     {GHSA_A}") and "ACCEPTED in 1 of 1" in line
+               for line in out.splitlines()), out
+
+
+# The layouts above with entry 2 read as `>= 2.0, != 2.1, < 3.0`, where it still leaves a
+# doubt, and the rule it reads. F2 at 1.7.4 is left out: it reads FIXED out-of-range there.
+_NOT_EQUAL_RANGE = ">= 2.0, != 2.1, < 3.0"
+_NOT_EQUAL_DOUBTS = [
+    ("1.8.2, 1.7.4, see notes", "1.7.0", "below-range-patched-above-pin"),  # F1
+    ("1.8.2, 1.7.4, see notes", "1.7.4", "below-range-patched-above-pin"),  # F1
+    ("1.8.2, 1.7.4, 1.6.9", "1.7.0", "below-range-patched-above-pin"),  # F2
+    ("3.6", "3.5", "above-range-patched-unresolved"),
+]
+
+
+@pytest.mark.parametrize(("patched", "pinned", "rule"), _NOT_EQUAL_DOUBTS)
+def test_a_not_equal_clause_does_not_keep_the_doubt_an_equals_clause_keeps(
+    tmp_path, capsys, patched, pinned, rule
+):
+    # The boundary of _answered_by_in_range: only an `= X` clause keeps the doubt. `!= 2.1`
+    # also names one version, but excludes it rather than saying which release upstream
+    # assessed, so entry 1 answers the doubt as in the control above. A check widened to
+    # `op in ("==", "!=")` passed every other test here (an outside review, 2026-12-01, NIT-3).
+    status, read = watch.classify(_NOT_EQUAL_RANGE, patched, pinned)
+    assert (status, watch.rule_name(read)) == ("UNDETERMINED", rule)
+    locks = write_tree(tmp_path, {"a.txt": [f"six=={pinned}"]}, {"six": "o/r"},
+                       accepted=_acceptance(GHSA_A, "six", "a.txt"))
+    listing = [adv(GHSA_A, vuln("six", ">= 1.0"), vuln("six", _NOT_EQUAL_RANGE, patched))]
+    code, out = run_main(tmp_path, capsys, locks, {"o/r": listing})
+    assert code == 0, out
+    assert "UNDETERMINED 0 row(s)" in out
+
+
 # --------------------------------------------------------------------------- lock lines
 
 
