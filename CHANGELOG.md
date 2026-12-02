@@ -879,6 +879,68 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the override's return.
 
 ### Fixed
+- **Verify ingestion run without `--mock` (`src/verify/iedb_multi_virus_extractor.py`)
+  now fails closed: when a fetch fails, when the sources leave no usable epitope, or when
+  the proteome FASTA can supply no decoy, it raises `VerifyIngestionError`, writes no
+  cohort file and exits 1, instead of writing fabricated peptides as the cohort.** A
+  security audit measured the old path. `IEDB_URL` names `query.iedb.org`, which did not
+  resolve, so `query_iedb_rest` gave up after its retries and returned an empty list;
+  `query_vdjdb_cached` also returned one when its download, its parse or its
+  taxonomy-column lookup failed; and `process_target`, seeing no records, logged
+  "Defaulting to mock generation", called `extract_mock_data` and wrote those rows to the
+  cohort's `validation_out` path with exit status 0. Re-measured on the pre-fix module with
+  `requests.get` replaced by a connection error and no VDJdb cache present: the file held
+  10 rows with the columns peptide, allele, protein and label, and no column marking them
+  as mock, so nothing downstream could tell it from an IEDB or VDJdb cohort. By owner
+  ruling this class fails closed.
+  - `query_iedb_rest` raises once every attempt has failed. An attempt now also fails on a
+    200 whose body is not a JSON list of objects, which was previously returned unvalidated
+    and crashed later on `.get()`; the message names the cause, so a body that is not JSON
+    is not reported as a connection error. An empty list from a reachable IEDB is still
+    returned as an empty list.
+  - `query_vdjdb_cached` raises when the cache is missing, unreadable or unparsable, when
+    it carries no taxonomy-ID column, and when that column holds no numeric value. TaxIDs
+    are compared as integers: one blank cell makes pandas read the column as float, whose
+    values render as "2697049.0" and never equalled the string "2697049", so a real cache
+    could contribute nothing. The lookup also never falls back to a species-name column,
+    which equals no TaxID at all and silently dropped VDJdb from the cohort for every
+    target on the layout `scripts/ingest_vdjdb.py` documents for current releases. An empty
+    list, with a warning, is still returned when a real TaxID column has no matching row. A
+    code defect in the parsing propagates as itself rather than as an ingestion failure.
+  - `process_target` in real mode raises before it creates the output directory when there
+    are no records, when none survives cleaning, when none is labelled positive, and when
+    the proteome FASTA is missing or yields no 8 to 11 residue peptide. It also refuses the
+    mutated-epitope decoy fallback, which used to write a one-residue mutant of every
+    epitope as a label-0 "Decoy" row whenever the proteome was absent. Real mode further
+    refuses the unpinned VDJdb download: a missing cache was filled from the `master` branch
+    of `antigenomics/vdjdb-db`, so a cohort recorded no VDJdb release, and it now raises,
+    naming the cache path to fill from a pinned release.
+  - Failure is per target. `main()` runs targets in config order, logs the first failure and
+    exits 1, so targets before it keep the cohorts they wrote and targets after it are not
+    attempted. Nothing is deleted: a cohort already at a failing target's `validation_out`
+    path is left exactly as it was. A cohort written by a pre-fix real-mode run may
+    therefore be mock data and should be regenerated rather than trusted.
+  - Mock mode (`--mock`, or `process_target(mock=True)`) is unchanged, makes no network call
+    and still writes mutated decoys when the proteome is absent. It is what the verify
+    benchmarking workflow, the `Makefile` verify target and `pipeline.smk`'s smoke fixture
+    run, and the three mock cohort CSVs it writes from `src/verify/targets.json` are
+    byte-identical before and after this change. With the shipped `mock_ingestion: false`,
+    the `extract_verify_data` rule now fails instead of writing mock cohorts. The
+    evaluator's own fallback is not changed here: when a cohort file is missing,
+    `src/verify/sestrav_evaluator.py` still calls `process_target(mock=True)`, which writes
+    an unmarked mock cohort at that path; that half waits on a separate evaluator change.
+    Switching to VDJdb's pinned release archive, a different path and format, is left to a
+    later repair, as is a provenance sidecar per cohort.
+  - `tests/test_verify_real_mode_never_writes_a_mock_cohort.py` covers the contract through
+    `process_target` and `main()` with every network call replaced: 11 failure paths, one
+    test that a pre-existing file at the failing path is untouched, two through `main()`
+    (non-zero exit, and stopping at the first failing target while an earlier target's
+    output survives), a successful real run whose decoys must all be proteome slices and
+    none a one-residue mutant, and mock mode. 14 of its 16 tests fail against the pre-fix
+    module; the two that pass are those last two controls.
+    `tests/test_iedb_extractor.py` covers the two fetchers and `generate_decoys` directly,
+    including the blank TaxID cell, the species-only layout and each rejected 200 body; the
+    tests there that pinned the old fallback now pin the new contract.
 - **`.dockerignore` now keeps `__pycache__` directories and `.pyc` files out of the build
   context at any depth, not only at its root.** Docker matches each pattern from the root
   of the context, and its `*` and `?` stop at a `/`, so the bare `__pycache__` and `*.pyc`

@@ -1,23 +1,31 @@
 """Tests for src/verify/iedb_multi_virus_extractor.py.
 
 Covers the uncovered paths:
-  - query_iedb_rest (mock HTTP)
-  - query_vdjdb_cached (temp TSV file)
+  - query_iedb_rest (mock HTTP, including 200 bodies that are not a JSON list)
+  - query_vdjdb_cached (temp TSV file, including the taxonomy-ID column lookup)
   - clean_and_pool_epitopes edge cases (None label, empty)
   - load_proteome_peptides (FASTA parsing, missing file)
-  - generate_decoys (happy path + mutation fallback)
-  - process_target with mock=True
+  - generate_decoys (happy path + mutation fallback, and refusing it)
+  - process_target with mock=True, and real mode failing closed
   - main() entry point
+
+Real mode's fail-closed contract (no mock fallback, refused VDJdb master
+download, decoys only from the proteome) is pinned end to end in
+test_verify_real_mode_never_writes_a_mock_cohort.py.
 """
 
 import json
+import logging
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
+import requests
 
 from src.verify.iedb_multi_virus_extractor import (
+    VDJDB_URL,
+    VerifyIngestionError,
     clean_and_pool_epitopes,
     extract_mock_data,
     generate_decoys,
@@ -177,22 +185,80 @@ class TestQueryIedbRest:
             result = query_iedb_rest(11520, max_retries=1)
         assert result == [{"linear_sequence": "GILGFVFTL"}]
 
-    def test_returns_empty_on_all_failures(self):
+    def test_returns_empty_list_when_iedb_answers_with_no_records(self):
+        """An honest empty answer is still returned as []: only FAILURE raises."""
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = []
+        with patch("src.verify.iedb_multi_virus_extractor.requests.get", return_value=mock_resp):
+            assert query_iedb_rest(11520, max_retries=1) == []
+
+    def test_raises_after_all_retries_fail(self):
+        """Every attempt failing raises; it no longer returns [].
+
+        process_target read that [] as "no records" and fell back to mock data.
+        """
         import requests as req
 
-        with patch(
-            "src.verify.iedb_multi_virus_extractor.requests.get",
-            side_effect=req.exceptions.RequestException("timeout"),
+        with (
+            patch(
+                "src.verify.iedb_multi_virus_extractor.requests.get",
+                side_effect=req.exceptions.RequestException("timeout"),
+            ) as get,
+            pytest.raises(VerifyIngestionError, match="after 2 attempts.*timeout"),
         ):
-            result = query_iedb_rest(11520, max_retries=2, backoff=0.01)
-        assert result == []
+            query_iedb_rest(11520, max_retries=2, backoff=0.01)
+        assert get.call_count == 2, "the retries still run before the fetch gives up"
 
-    def test_retries_on_non_200(self):
+    def test_retries_on_non_200_then_raises(self):
         mock_resp = MagicMock()
         mock_resp.status_code = 503
-        with patch("src.verify.iedb_multi_virus_extractor.requests.get", return_value=mock_resp):
-            result = query_iedb_rest(11520, max_retries=2, backoff=0.01)
-        assert result == []
+        with (
+            patch(
+                "src.verify.iedb_multi_virus_extractor.requests.get", return_value=mock_resp
+            ) as get,
+            pytest.raises(VerifyIngestionError, match="status code 503"),
+        ):
+            query_iedb_rest(11520, max_retries=2, backoff=0.01)
+        assert get.call_count == 2
+
+    @pytest.mark.parametrize(
+        ("body", "label"),
+        [
+            (b"", "invalid JSON body"),
+            (b"<html><body>Service Unavailable</body></html>", "invalid JSON body"),
+            (b'{"message": "rate limited"}', "unexpected JSON body type dict"),
+            (b"null", "unexpected JSON body type NoneType"),
+            (b'["GILGFVFTL"]', "JSON list holding a str, not records"),
+        ],
+        ids=["empty", "html", "json-object", "json-null", "json-list-of-strings"],
+    )
+    def test_a_200_whose_body_is_not_a_json_list_is_a_failed_attempt(self, body, label):
+        """A 200 is not an answer unless its body is a JSON list of records.
+
+        The response is a real requests.Response, so .json() raises exactly what
+        requests raises. Its JSONDecodeError subclasses RequestException, which is
+        why the label is asserted: a decode failure is not a connection error.
+
+        A list of strings is refused for the same reason as an object: every
+        consumer of these records calls .get() on each entry, so it would crash
+        with an AttributeError far from the fetch that caused it.
+        """
+        response = requests.Response()
+        response.status_code = 200
+        response._content = body
+        response.encoding = "utf-8"
+        with (
+            patch(
+                "src.verify.iedb_multi_virus_extractor.requests.get", return_value=response
+            ) as get,
+            pytest.raises(VerifyIngestionError) as excinfo,
+        ):
+            query_iedb_rest(11520, max_retries=2, backoff=0.01)
+        message = str(excinfo.value)
+        assert label in message, message
+        assert "connection error" not in message, message
+        assert get.call_count == 2, "a bad body is retried like any failed attempt"
 
 
 # ---------------------------------------------------------------------------
@@ -218,51 +284,121 @@ class TestQueryVdjdbCached:
         seqs = [r["linear_sequence"] for r in records]
         assert "GILGFVFTL" in seqs
 
-    def test_returns_empty_for_no_matching_taxid(self, tmp_path):
+    def test_returns_empty_for_no_matching_taxid(self, tmp_path, caplog):
+        """A real TaxID column with no matching row is an honest [], and is logged."""
         cache = tmp_path / "vdjdb_slim.txt"
         self._write_vdjdb(cache)
-        records = query_vdjdb_cached(99999, tmp_path)
+        with caplog.at_level(logging.WARNING, logger="sestrav-verify"):
+            records = query_vdjdb_cached(99999, tmp_path)
         assert records == []
+        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        assert any("TaxID 99999" in w and "searched 3 rows" in w for w in warnings), warnings
 
-    def test_downloads_when_cache_missing(self, tmp_path):
+    def test_a_blank_taxid_cell_does_not_hide_the_matching_rows(self, tmp_path):
+        """One blank cell makes pandas read the column as float ("2697049.0").
+
+        A string comparison with "2697049" then matched nothing and VDJdb
+        contributed zero rows; the TaxIDs are compared as numbers instead.
+        """
+        (tmp_path / "vdjdb_slim.txt").write_text(
+            "antigen.epitope\tmhc.a\tantigen.taxId\tantigen.gene\n"
+            "YLQPRTFLL\tHLA-A*02:01\t2697049\tSpike\n"
+            "GILGFVFTL\tHLA-A*02:01\t\tM1\n",
+            encoding="utf-8",
+        )
+        records = query_vdjdb_cached(2697049, tmp_path)
+        assert [r["linear_sequence"] for r in records] == ["YLQPRTFLL"]
+
+    def test_a_taxid_column_with_no_numeric_value_raises(self, tmp_path):
+        """A TaxID column holding names can match no number, so it is not an answer."""
+        (tmp_path / "vdjdb_slim.txt").write_text(
+            "antigen.epitope\tmhc.a\tantigen.taxId\nYLQPRTFLL\tHLA-A*02:01\tSARS-CoV-2\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(VerifyIngestionError, match="holds no numeric TaxID"):
+            query_vdjdb_cached(2697049, tmp_path)
+
+    def test_refuses_the_unpinned_master_download_when_cache_missing(self, tmp_path):
+        """A missing cache raises even when the server would answer.
+
+        This test used to assert that the missing cache was filled from VDJDB_URL,
+        the unpinned 'master' branch. Real mode now refuses that download: a cohort
+        built from a moving branch records no VDJdb release.
+        """
         mock_resp = MagicMock()
         mock_resp.text = (
             "antigen.epitope\tmhc.a\tantigen.taxId\tantigen.gene\n"
             "GILGFVFTL\tHLA-A*02:01\t11520\tM1\n"
         )
         mock_resp.raise_for_status = MagicMock()
-        with patch("src.verify.iedb_multi_virus_extractor.requests.get", return_value=mock_resp):
-            records = query_vdjdb_cached(11520, tmp_path)
-        assert len(records) == 1
+        with (
+            patch(
+                "src.verify.iedb_multi_virus_extractor.requests.get", return_value=mock_resp
+            ) as get,
+            pytest.raises(VerifyIngestionError, match="refuses to download") as excinfo,
+        ):
+            query_vdjdb_cached(11520, tmp_path)
+        assert VDJDB_URL in str(excinfo.value)
+        get.assert_not_called()
+        assert not (tmp_path / "vdjdb_slim.txt").exists(), "no cache may be written"
 
-    def test_returns_empty_on_download_failure(self, tmp_path):
-        # RequestException, not a bare Exception: this is what a real network
-        # failure raises, and it is what test_returns_empty_on_all_failures
-        # above already uses for the sibling IEDB fetch. The handler under test
-        # deliberately catches OSError (RequestException subclasses it) rather
-        # than bare Exception, so that a defect in the module cannot be
-        # reported as a download failure.
+    def test_missing_cache_raises_before_any_network_failure(self, tmp_path):
+        """With the network down, the refusal fires first and nothing returns [].
+
+        This test used to assert that a failed download returned []. The download
+        is no longer attempted, so the network error is never reached, and the
+        missing cache raises instead of becoming an empty VDJdb.
+        """
         import requests as req
 
-        with patch(
-            "src.verify.iedb_multi_virus_extractor.requests.get",
-            side_effect=req.exceptions.RequestException("network error"),
+        with (
+            patch(
+                "src.verify.iedb_multi_virus_extractor.requests.get",
+                side_effect=req.exceptions.RequestException("network error"),
+            ) as get,
+            pytest.raises(VerifyIngestionError, match="No VDJdb cache"),
         ):
-            records = query_vdjdb_cached(11520, tmp_path)
-        assert records == []
+            query_vdjdb_cached(11520, tmp_path)
+        get.assert_not_called()
 
-    def test_parse_failure_on_corrupt_cache_returns_empty(self, tmp_path):
-        """A corrupt cache is a data problem: report it and return no records."""
+    def test_parse_failure_on_corrupt_cache_raises(self, tmp_path):
+        """A corrupt cache is a data problem: it raises, chained to the parse error.
+
+        This test used to assert [] here, which process_target could not tell
+        apart from "no epitopes for this TaxID".
+        """
         cache = tmp_path / "vdjdb_slim.txt"
         cache.write_bytes(bytes(range(256)) * 20)  # binary garbage -> UnicodeDecodeError
-        assert query_vdjdb_cached(11520, tmp_path) == []
+        with pytest.raises(VerifyIngestionError, match="Failed to process") as excinfo:
+            query_vdjdb_cached(11520, tmp_path)
+        assert isinstance(excinfo.value.__cause__, ValueError)
+
+    @pytest.mark.parametrize(
+        "tsv",
+        [
+            "antigen.epitope\tmhc.a\nGILGFVFTL\tHLA-A*02:01\n",
+            # The current-release slim layout scripts/ingest_vdjdb.py documents:
+            # species names, no TaxID. Filtering antigen.species by a number used
+            # to match zero rows and drop VDJdb without an error.
+            "antigen.epitope\tmhc.a\tantigen.species\tantigen.gene\tcdr3\tgene\n"
+            "GILGFVFTL\tHLA-A*02:01\tInfluenzaA\tM\tCASSIRSSYEQYF\tTRB\n",
+        ],
+        ids=["no-taxonomy-column", "species-names-only"],
+    )
+    def test_missing_taxonomy_id_column_raises(self, tmp_path, tsv):
+        """A cache with no TaxID column raises, naming the columns it found."""
+        (tmp_path / "vdjdb_slim.txt").write_text(tsv, encoding="utf-8")
+        with pytest.raises(VerifyIngestionError, match="no taxonomy-ID column") as excinfo:
+            query_vdjdb_cached(11520, tmp_path)
+        header = tsv.split("\n", 1)[0].split("\t")
+        assert all(col in str(excinfo.value) for col in header), str(excinfo.value)
 
     def test_defect_in_parsing_is_not_reported_as_no_records(self, tmp_path, monkeypatch):
-        """A code defect must propagate, not silently become an empty ingestion set.
+        """A code defect must propagate as itself, not become an empty ingestion set.
 
-        The caller treats [] as "no epitopes for this TaxID" and falls back to
-        extract_mock_data, so a swallowed AttributeError here would silently
-        turn a bug into fabricated verification data.
+        The caller used to treat [] as "no epitopes for this TaxID" and fall back
+        to extract_mock_data. A defect is also not wrapped as a
+        VerifyIngestionError: it is a bug, not a data failure.
         """
         cache = tmp_path / "vdjdb_slim.txt"
         self._write_vdjdb(cache)
@@ -336,6 +472,13 @@ class TestGenerateDecoys:
         assert len(decoys) == 1
         assert decoys[0][2] == 0  # label is 0
 
+    def test_mutation_fallback_is_refused_when_disallowed(self):
+        """Real mode passes allow_mutated_fallback=False: no mutant may be returned."""
+        with pytest.raises(VerifyIngestionError, match="mutating epitopes into decoys"):
+            generate_decoys(
+                ["GILGFVFTL"], ["GILGFVFT"], ["HLA-A*02:01"], allow_mutated_fallback=False
+            )
+
     def test_respects_decoy_ratio(self):
         pos = ["GILGFVFTL", "FMYSDFHFI", "KLVALGINA"]
         proteome = [f"ACDEFGHI{i}" for i in range(20)]
@@ -398,7 +541,12 @@ def test_process_target_mock_mode(tmp_path):
     assert "label" in df.columns
 
 
-def test_process_target_empty_records_falls_back_to_mock(tmp_path):
+def test_process_target_empty_records_in_real_mode_raises_and_writes_nothing(tmp_path):
+    """Real mode with zero records raises; it no longer falls back to mock data.
+
+    This test used to assert that the output file EXISTED here. That file held
+    extract_mock_data rows with no mock marker, written as the real cohort.
+    """
     config = {
         "taxonomy_id": 99999,
         "mhc_alleles": ["HLA-A*02:01"],
@@ -408,10 +556,12 @@ def test_process_target_empty_records_falls_back_to_mock(tmp_path):
     with (
         patch("src.verify.iedb_multi_virus_extractor.query_iedb_rest", return_value=[]),
         patch("src.verify.iedb_multi_virus_extractor.query_vdjdb_cached", return_value=[]),
+        patch("src.verify.iedb_multi_virus_extractor.extract_mock_data") as mock_data,
+        pytest.raises(VerifyIngestionError, match="No records fetched for UnknownVirus"),
     ):
         process_target("UnknownVirus", config, tmp_path, mock=False)
-    out = tmp_path / "output.csv"
-    assert out.exists()
+    mock_data.assert_not_called()
+    assert not (tmp_path / "output.csv").exists()
 
 
 # ---------------------------------------------------------------------------
