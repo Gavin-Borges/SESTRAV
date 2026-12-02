@@ -19,11 +19,14 @@ Each discovery rule here was read from the tool, at the version this repository 
   would use is compared whole - see `bandit_exclusions` - as is every other option on
   that line, since `--exit-zero`, `-s` or `-c` silences the job with `-x` untouched -
   see `bandit_command_differences`. A line counts as running bandit only when `bandit`
-  is its command word, and the step, its job and the workflow may carry no key outside
-  a stated set - see `bandit_step_guards`, which also names what it does not read. No
-  job but the one that runs bandit may carry the required check's name, and that one
-  must - see `bandit_context_mismatches`.
-* pytest 9.1.1, `locate_config` and `load_config_dict_from_file` in
+  is its command word, the step and its job may carry no key outside a stated set,
+  and the workflow may set no `defaults` or `env` - see `bandit_step_guards`, which
+  also names what it does not read. No job but the one that runs bandit may carry the
+  required check's name, and that one must - see `bandit_context_mismatches`.
+* pytest 9.1.1, and re-read at 9.2.0, which the locks now pin: the rules below hold
+  there too, except that 9.2.0 stops the run on a pytest.toml or .pytest.toml with
+  options outside any table and no [pytest] table. `locate_config` and
+  `load_config_dict_from_file` in
   _pytest/config/findpaths.py: starting at each argument (tests/ for CI's
   `python -m pytest tests/`) and moving up through its parents, the first directory
   holding a file from PYTEST_CONFIG_NAMES that counts wins, and the names are tried in
