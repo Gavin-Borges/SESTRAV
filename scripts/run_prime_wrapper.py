@@ -1,6 +1,9 @@
 """
 SESTRAV PRIME Snakemake Rule Wrapper.
-Invokes PRIME C++ binary if available, else generates simulated output based on binding scores.
+Invokes the PRIME binary the SESTRAV installer placed at its own root, if that file is
+there, else generates simulated output based on binding scores. No other location is
+searched: see the prime_native_candidates note below for what used to be searched and why it
+was removed.
 """
 
 import os
@@ -89,6 +92,62 @@ PRIME_WSL_PROBE_TIMEOUT_SECONDS = 20
 MAX_ALLELES_CHARS = 500
 ALLELES_RE = re.compile(r"\A[A-Za-z0-9*:_-]+(?:,[A-Za-z0-9*:_-]+)*\Z")
 
+# The NATIVE (non-WSL) PRIME is resolved at the installer's own root and nowhere else,
+# the same location PRIME_WSL_BIN above names: `SESTRAV_TOOL_ROOT`, defaulting to
+# `~/tools/sestrav_external`, then `PRIME2.1/PRIME`. Both installers write exactly that
+# layout: scripts/install_prime_wsl.sh sets
+# `INSTALL_DIR="${SESTRAV_TOOL_ROOT:-$HOME/tools/sestrav_external}"`, extracts the
+# archive to `PRIME2.1` and writes `PRIME2.1/PRIME`, and scripts/install_prime_wsl.py
+# reads the same variable with the same default and renames the archive root to
+# `PRIME2.1`. `os.environ.get(...) or` reproduces the .sh's `:-`, which also falls
+# back when the variable is set but empty. The .py does not: its
+# `os.environ.get(name, default)` turns a set but empty value into the current
+# directory, so the two installers agree on the default only.
+#
+# Until 2026-11-30 this wrapper instead searched, in order, the CURRENT DIRECTORY, `./`,
+# `../PRIME2.1/` and `~/PRIME2.1/`, and then asked `where`/`which PRIME` for the first
+# PRIME on PATH, and ran whatever that found. The wrapper is reached from a plain
+# `snakemake` run through standardize_outputs.smk, so a file planted at
+# `../PRIME2.1/PRIME` or `~/PRIME2.1/PRIME`, a `PRIME.exe` in the working directory on
+# Windows (whose search for a bare name includes the working directory unless
+# NoDefaultCurrentDirectoryInExePath is set), or a PRIME on any PATH entry ahead of the
+# real tool could be executed in its place. A plain `PRIME` in the working directory
+# was not itself run: on Linux a bare name is looked up on PATH only, and on Windows
+# the extensionless file is not run by its bare name.
+#
+# Under the installers' default root, none of the four removed directory locations is
+# one they write. The PATH lookup is different, and dropping it has a cost. On Windows,
+# `where` could not have found a PRIME installed inside WSL: the installers' only
+# lasting PATH change is a line appended to `~/.bashrc` inside WSL, and neither touches
+# the Windows PATH. But `which` ran on Linux and inside WSL, where a pipeline started
+# from an INTERACTIVE shell inherits that line's PATH, because the early return in the
+# PRIME_WSL_BIN note above fires only for a non-interactive shell. So a Linux or WSL
+# user who installed under a non-default SESTRAV_TOOL_ROOT, and runs the pipeline from
+# an interactive shell without exporting that variable, used to get real PRIME through
+# `which` and now gets simulated scores (simulated=1, exit 0). Neither installer
+# records the variable anywhere, so such an install has to export SESTRAV_TOOL_ROOT at
+# run time.
+#
+# The `.exe` spelling is kept, but only at this one root. Neither installer produces one
+# (`PRIME2.1/PRIME` is upstream's bash wrapper, and install_prime_wsl.sh asserts its
+# first line names bash), and there is no native Windows installer in this repository,
+# so this is the pre-existing affordance narrowed rather than a new search.
+PRIME_TOOL_ROOT_ENV = "SESTRAV_TOOL_ROOT"
+# Joined rather than written as a literal so the separator is the running platform's:
+# `os.path.expanduser` substitutes the home directory and leaves the rest of the string
+# alone, so a hard-coded `~/tools/...` would leave a forward slash inside an otherwise
+# native Windows path.
+PRIME_DEFAULT_TOOL_ROOT = os.path.join("~", "tools", "sestrav_external")
+PRIME_INSTALL_SUBDIR = "PRIME2.1"
+PRIME_BIN_NAME = "PRIME"
+
+
+def prime_native_candidates():
+    """Return the only paths a native PRIME may be run from, most specific first."""
+    root = os.environ.get(PRIME_TOOL_ROOT_ENV) or PRIME_DEFAULT_TOOL_ROOT
+    base = os.path.join(os.path.expanduser(root), PRIME_INSTALL_SUBDIR, PRIME_BIN_NAME)
+    return [base, base + ".exe"]
+
 
 def main():
     parser = argparse.ArgumentParser(description="Run PRIME or mock it if missing")
@@ -124,32 +183,17 @@ def main():
         prime_alleles.append(clean)
     alleles_arg = ",".join(prime_alleles)
 
-    # Check if PRIME is available
-    prime_bin = "PRIME"
-    # Search common paths
+    # Check whether PRIME is available, at the installer's root ONLY. No relative
+    # path, no home-directory guess and no PATH lookup: see the prime_native_candidates
+    # note above for the five locations this used to accept, and for the one install
+    # the PATH lookup did serve (a non-default root not exported at run time).
+    prime_bin = PRIME_BIN_NAME
     prime_found = False
-    for path in ["", "./", "../PRIME2.1/", "~/PRIME2.1/"]:
-        test_path = os.path.expanduser(os.path.join(path, "PRIME"))
-        # On windows, we might have PRIME.exe or run under wsl
-        if os.path.isfile(test_path) or os.path.isfile(test_path + ".exe"):
-            prime_bin = test_path
+    for candidate in prime_native_candidates():
+        if os.path.isfile(candidate):
+            prime_bin = candidate
             prime_found = True
             break
-
-    # Try calling which/where
-    if not prime_found:
-        try:
-            cmd = "where" if sys.platform == "win32" else "which"
-            subprocess.run(
-                [cmd, "PRIME"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True
-            )
-            prime_bin = "PRIME"
-            prime_found = True
-        # See the note in run_predig_wrapper.py: SubprocessError is not an
-        # OSError, so both members are required, and a bare `except:` also
-        # swallowed KeyboardInterrupt.
-        except (OSError, subprocess.SubprocessError):
-            pass
 
     # Check if we can run via WSL on windows
     run_via_wsl = False

@@ -20,8 +20,8 @@ tests/
 .ruff_cache/
 
 # Python artifacts
-__pycache__
-*.pyc
+**/__pycache__
+**/*.pyc
 *.egg-info
 *.egg
 

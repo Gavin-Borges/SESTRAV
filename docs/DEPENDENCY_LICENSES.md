@@ -5,7 +5,7 @@
 | Jinja2                                | 3.1.6       | BSD License                                                                                         |
 | MarkupSafe                            | 3.0.3       | BSD-3-Clause                                                                                        |
 | PuLP                                  | 3.3.2       | MIT                                                                                                 |
-| PyYAML                                | 6.0.3       | MIT License                                                                                         |
+| PyYAML                                | 6.0.4       | MIT License                                                                                         |
 | Pygments                              | 2.20.0      | BSD-2-Clause                                                                                        |
 | SQLAlchemy                            | 2.0.51      | MIT                                                                                                 |
 | aiohappyeyeballs                      | 2.7.1       | Python Software Foundation License                                                                  |
@@ -32,7 +32,7 @@
 | docutils                              | 0.22.4      | BSD License; GNU General Public License (GPL); Public Domain                                        |
 | dpath                                 | 2.2.0       | MIT License                                                                                         |
 | et_xmlfile                            | 2.0.0       | MIT License                                                                                         |
-| fastapi                               | 0.163.2     | MIT                                                                                                 |
+| fastapi                               | 0.165.0     | MIT                                                                                                 |
 | fastjsonschema                        | 2.22.1      | BSD License                                                                                         |
 | filelock                              | 4.3.0       | MIT                                                                                                 |
 | fonttools                             | 4.63.0      | MIT                                                                                                 |
@@ -42,7 +42,7 @@
 | greenlet                              | 3.5.4       | MIT AND PSF-2.0                                                                                     |
 | h11                                   | 0.16.0      | MIT License                                                                                         |
 | humanfriendly                         | 10.0        | MIT License                                                                                         |
-| hypothesis                            | 6.170.0     | MPL-2.0                                                                                             |
+| hypothesis                            | 6.170.17    | MPL-2.0                                                                                             |
 | idna                                  | 3.18        | BSD-3-Clause                                                                                        |
 | immutables                            | 0.21        | Apache Software License                                                                             |
 | iniconfig                             | 2.3.0       | MIT                                                                                                 |
@@ -291,7 +291,7 @@
 | pydantic                              | 2.14.4      | MIT                                                                                                 |
 | pydantic_core                         | 2.50.5      | MIT                                                                                                 |
 | pyparsing                             | 3.3.2       | MIT                                                                                                 |
-| pytest                                | 9.1.1       | MIT                                                                                                 |
+| pytest                                | 9.2.0       | MIT                                                                                                 |
 | python-dateutil                       | 2.9.0.post0 | Apache Software License; BSD License                                                                |
 | referencing                           | 0.37.0      | MIT                                                                                                 |
 | requests                              | 2.34.2      | Apache Software License                                                                             |
@@ -312,11 +312,11 @@
 | snakemake-interface-storage-plugins   | 4.4.1       | UNKNOWN                                                                                             |
 | sortedcontainers                      | 2.4.0       | Apache Software License                                                                             |
 | sqlmodel                              | 0.0.37      | MIT                                                                                                 |
-| starlette                             | 1.3.1       | BSD-3-Clause                                                                                        |
+| starlette                             | 1.10.0      | BSD-3-Clause                                                                                        |
 | sympy                                 | 1.14.0      | BSD License                                                                                         |
 | tabulate                              | 0.10.0      | MIT                                                                                                 |
 | tenacity                              | 9.1.4       | Apache Software License                                                                             |
-| threadpoolctl                         | 3.7.0       | BSD-3-Clause                                                                                        |
+| threadpoolctl                         | 3.8.0       | BSD-3-Clause                                                                                        |
 | throttler                             | 1.2.3       | MIT License                                                                                         |
 | torch                                 | 2.13.0      | Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND MIT |
 | torch-geometric                       | 2.7.0       | MIT                                                                                                 |
