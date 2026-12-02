@@ -41,6 +41,48 @@ PRIME_WSL_BIN = '"${SESTRAV_TOOL_ROOT:-$HOME/tools/sestrav_external}/PRIME2.1/PR
 PRIME_WSL_SCRIPT = f"exec {PRIME_WSL_BIN} " + '"$@"'
 PRIME_WSL_PROBE = f"test -x {PRIME_WSL_BIN}"
 
+# The probe gets a BOUNDED wait, because an unresponsive WSL otherwise blocks this
+# wrapper without limit: when this change was built, on 2026-11-30, `wsl.exe -e true`
+# was observed not to return on the workstation it was built on, and with no timeout
+# here a pre-push run of the full test suite was recorded blocking for 22 minutes. The
+# budget is for `wsl.exe` cold-starting a distribution, not for the test itself, which
+# is a `test -x` on a local path. 20 seconds is the chosen value: far above a `test -x`,
+# and well under the 180-second timeout that tests/test_snakemake_shell_quoting.py's
+# `_run` helper puts on the snakemake process that reaches this wrapper. The bound has
+# a cost: where PRIME IS installed in WSL, a cold start slower than 20 seconds now ends
+# in simulated scores (simulated=1, exit 0) instead of a wait for real PRIME.
+#
+# A timeout ABOVE this wrapper cannot replace this one. Measured on this workstation,
+# with no `wsl` involved: a parent calling `subprocess.run(..., capture_output=True,
+# timeout=2)` on a child that spawns a 6-second grandchild and exits raises
+# TimeoutExpired only after 6.1 seconds, because `run` keeps waiting on the inherited
+# pipe the surviving grandchild holds. An outer timeout therefore bounds the process it
+# names and not the descendants holding its pipes, which is why the bound has to sit on
+# the inner call.
+#
+# The same mechanism would undo the bound on this call too, so the probe captures
+# nothing. On Windows, `subprocess.run`'s timeout path kills the child and then calls
+# `communicate()` with no timeout, which waits for end-of-file on every captured pipe,
+# so any process still holding one keeps the wrapper waiting after the kill. The probe
+# reads only the return code, so both streams go to `subprocess.DEVNULL`, and after the
+# bound `run` waits only for `wsl.exe` itself to exit. `kill()` terminates `wsl.exe`
+# alone, not a process tree: anything it started may outlive it, and the wrapper no
+# longer waits for any of it. Measured on 2026-11-30 on the workstation this change
+# was built on, with a stand-in child in
+# place of `wsl` that leaves a 10-second grandchild holding its output and then hangs,
+# and the bound patched to 2 seconds: main() returned after 10.1 seconds with the output
+# captured, and after about 2.0 seconds with it discarded.
+#
+# The real PRIME run below deliberately gets NO timeout. Its except clause falls back to
+# SIMULATED scores, so any bound short enough to catch a hang would also convert a slow
+# but working PRIME run into silently simulated output on a large peptide set, and no
+# PRIME runtime has been measured on this workstation to size such a bound against. A
+# hung real run is also visible: it happens only when PRIME is installed, and it is the
+# operator's own foreground command. The probe, which runs on every Windows invocation
+# that finds no native PRIME, whether or not PRIME is installed in WSL, is the part that
+# must not be able to hang.
+PRIME_WSL_PROBE_TIMEOUT_SECONDS = 20
+
 # Alleles arrive as a comma-separated list of tokens like `HLA-A*02:01` or `A0201`.
 # Explicit allowlist, and NO whitespace of any kind. The previous class included
 # `\s`, so a bare newline was accepted; Python's `$` also matches just before a
@@ -160,15 +202,30 @@ def main():
             # Probe the exact file the run below will exec, through the same `-e`
             # exec form. The old probe was `wsl which PRIME`, which could not
             # succeed for an installer-placed PRIME: see the PRIME_WSL_BIN note.
+            # Only the return code is read, so the output is discarded rather than
+            # captured: see the PRIME_WSL_PROBE_TIMEOUT_SECONDS note for why a
+            # captured pipe would undo the bound on Windows.
             res = subprocess.run(
                 ["wsl", "-e", "bash", "-c", PRIME_WSL_PROBE],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=PRIME_WSL_PROBE_TIMEOUT_SECONDS,
             )
             if res.returncode == 0:
                 prime_bin = "PRIME"
                 prime_found = True
                 run_via_wsl = True
+        # TimeoutExpired is a SubprocessError subclass, so the handler below already
+        # caught it; naming it first makes the intent explicit rather than leaving it
+        # to inheritance, and says WSL did not ANSWER rather than that it answered no.
+        # Either way the outcome is the same: WSL PRIME is treated as not available and
+        # the wrapper continues to the simulation fallback.
+        except subprocess.TimeoutExpired:
+            print(
+                "[PRIME Wrapper] WSL PRIME probe did not answer within "
+                f"{PRIME_WSL_PROBE_TIMEOUT_SECONDS}s; treating WSL PRIME as not available.",
+                file=sys.stderr,
+            )
         except (OSError, subprocess.SubprocessError):
             pass
 
