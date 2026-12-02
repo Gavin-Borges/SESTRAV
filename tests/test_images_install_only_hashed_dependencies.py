@@ -1023,6 +1023,23 @@ def test_dockerignore_keeps_secrets_and_assistant_config_out_of_the_context() ->
     assert not leaked, f".dockerignore lets these into the build context: {leaked}"
 
 
+def test_dockerignore_keeps_bytecode_out_of_the_context_at_any_depth() -> None:
+    # Docker anchors a pattern at the context root, so a bare `__pycache__` or
+    # `*.pyc` matches only there; `**/` is what reaches api/, src/ and functions/.
+    rules = _read(".dockerignore").splitlines()
+    kept_out = [
+        "__pycache__/main.cpython-313.pyc",
+        "x.pyc",
+        "api/__pycache__/main.cpython-313.pyc",
+        "src/__pycache__/model.cpython-313.pyc",
+        "src/gnn/__pycache__",
+        "functions/stage1.pyc",
+    ]
+    leaked = [path for path in kept_out if not dockerignore_excludes(path, rules)]
+    assert not leaked, f".dockerignore lets this bytecode into the build context: {leaked}"
+    assert not dockerignore_excludes("src/__init__.py", rules), "source must still reach it"
+
+
 def test_preference_text_prefers_the_seed_and_keeps_the_rest(tmp_path: Path) -> None:
     (tmp_path / "requirements.txt").write_text("numpy==2.4.6 \\\n    --hash=sha256:a\nfoo==1.0\n")
     lock = tmp_path / "environments" / "requirements-demo.txt"
