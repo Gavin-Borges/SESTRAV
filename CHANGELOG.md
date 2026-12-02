@@ -17,6 +17,81 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **A new test fails if a tracked file would reconfigure bandit, pytest or ruff from
+  outside the repository root, or would put code where the blocking scanners do not
+  look.** bandit loads a `.bandit` it finds anywhere under its target, pytest takes its
+  configuration from the first of seven candidate files on the way up from `tests/` that
+  counts, and ruff lints each file with its closest config, so a pull request could
+  narrow the Bandit job, the required test job or the lint by adding a file, without
+  touching a workflow. `tests/test_scanner_configs_are_root_only.py` fails if a `.bandit`
+  is tracked at any depth; if any of pytest's candidates (`pytest.toml`, `.pytest.toml`,
+  `pytest.ini`, `.pytest.ini`, `pyproject.toml`, `tox.ini`, `setup.cfg`) is tracked
+  other than the root `pytest.ini` and a section-free root file, or a root
+  `pyproject.toml`, `tox.ini` or `setup.cfg` carries a pytest section; if a
+  `conftest.py` is tracked off its two-entry allowlist, or an allowlisted one binds at
+  module level a name pytest reads from it (any `pytest_*` name, which covers every hook
+  and `pytest_plugins`, or `collect_ignore` or `collect_ignore_glob`) by a `def`,
+  `async def` or `class`, an assignment (plain, annotated, augmented, unpacked or a
+  walrus), a `for` or `with ... as` target, a `type` alias, an import or a `match`
+  capture, or declares one `global` anywhere in the module, or uses one as a
+  comprehension target at module level, or holds a `from ... import *`; a name set at run
+  time through `globals()`, `setattr` on the module or a module-level `__getattr__` is
+  not read, though pytest 9.1.1 honours all three; if a `ruff.toml`, a `.ruff.toml` or a
+  nested `pyproject.toml` with a `[tool.ruff]` table is tracked; if the `run:` values in
+  `.github/workflows/security.yml` hold other than exactly one line with `bandit` as its
+  first word, or any line holding the word `bandit` in another position (`echo bandit
+  ...`, `true bandit ...`, an assignment before it, or `python -m bandit`, which `-m`
+  lets a `bandit` module or package at the checkout root replace), or the exclusion
+  bandit would take from that line is not exactly
+  `./tests/,./.ci_test_venv/,./.venv/,./build/`, compared whole so that a widened list
+  fails as a narrowed one does (each `run:` value is read as YAML folds it and split into
+  words at spaces and tabs, a line-ending backslash joining the next (a line where
+  `bandit` is quoted or joined to another character, such as `'bandit'` or `(bandit`, is
+  not read as naming bandit), and the words after `bandit` are parsed with bandit 1.9.4's
+  options declared, so an abbreviated `--excl`, an attached `-x./src/`, a combined `-llx`
+  and the last of several values count as bandit counts them; a word on that line holding
+  any character but ASCII letters, digits and `._,/=:+@%-`, such as a quote or `$`, fails
+  rather than being guessed at); if any other value bandit's parser reads from that line
+  differs from the pinned command
+  `bandit -r . -ll -x ./tests/,./.ci_test_venv/,./.venv/,./build/` (its
+  targets, `-r`, the `-l` and `-i` counts or any other option), so that adding
+  `--exit-zero`, `-s`, `-t`, `-c`, `--ini`, `-h` or `--version`, or changing a target or
+  a level, fails and names the option, while equivalent spellings such as `--recursive`
+  or `-l -l` pass, as does a bare `-o`, which parses as no `-o`; if the step that runs
+  bandit, or its job, sets `continue-on-error` to anything but false; or if that step's
+  `run:` is more than the bandit line, the step carries a key other than `name`, `run`
+  and `continue-on-error` (such as `if`, `working-directory`, `shell` or `env`), its job
+  a key other than `name`, `runs-on`, `timeout-minutes`, `steps`, `continue-on-error` and
+  `permissions` (such as `if`, `needs`, `defaults`, `env` or `container`), or the
+  workflow sets `defaults` or `env`; if a job that runs bandit is not named exactly
+  `Bandit Security Scan`, the context the required check matches, or another job in that
+  file carries that name or a name holding `${{` (apart from every `run:` value in that
+  file, which is read for the word `bandit` as above, the workflow's triggers, `runs-on`,
+  the other jobs' keys but `name`, the jobs of other workflow files, and what the job's
+  earlier steps check out, install or export are not read; how GitHub resolves a context
+  two jobs report was not measured); if anything is tracked under
+  `build/`, `.venv/` or `.ci_test_venv/`, or code outside `tests/` imports `tests` or
+  `build` by an absolute import or by an `import_module` or `__import__` call naming a
+  literal module, read through an import alias and as the `name=` keyword too; or if a
+  tracked `.py` file would not parse on Python 3.11, the version the Bandit job runs,
+  which skips such a file and still exits 0. On Python 3.12, 3.13 and 3.14, `ast.parse`
+  with `feature_version=(3, 11)` rejects PEP 695 syntax but accepts the PEP 701 f-strings
+  and the third level of format-spec nesting that 3.11 refuses, so on those versions the
+  test adds two checks for them: one reads each f-string replacement field as a single
+  span of source text, tracking nested braces, and fails on what 3.11 refuses there (the
+  enclosing quote, a backslash, a comment, a line break inside a single-quoted
+  f-string's field, or a conversion not followed immediately by `:` or `}`), and one
+  walks the syntax tree for the nesting. The check as first written read the fields one
+  token at a time, and agreed with the 3.11 grammar on all 7,690 generated f-string
+  sources it was compared against; a later comparison over 1,100 further generated
+  sources found 156 that it accepted while CPython 3.11.15 refuses them, on CPython
+  3.13.15 and 3.14.7 alike, where two adjacent string tokens merge into the closing
+  quote (`f'''{'a'''}'''`) or a conversion is not followed immediately by `:` or `}`
+  (`f"{x!r }"`). On those two interpreters the current check disagrees with 3.11.15 on
+  none of the 1,100; on 3.11 itself `ast.parse` is the 3.11 grammar, so the extra checks
+  do not run. The test runs inside pytest, so a pytest configuration file added in the
+  same change could deselect it; pinning the workflows' own configuration is separate
+  work.
 - **The upstream advisory watch now reports doubtful pins it counted as FIXED, and lock
   lines it skipped.** Where this differs from the entry below that adds the watch, this one
   is current. A pin outside a range that no version satisfies (`>= 2.0, < 1.0`,
