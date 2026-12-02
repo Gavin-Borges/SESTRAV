@@ -17,6 +17,115 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **Pull-request diffs now show the JSON files that hold the reference a gate checks
+  other files against, which `.gitattributes` had collapsed along with every other JSON
+  file.** Its `*.json linguist-generated=true` marks every JSON file generated, and GitHub
+  hides a generated file's diff by default (GitHub Docs, "Customizing how changed files
+  appear on GitHub"), so a change to such a file was collapsed exactly where a weakening of
+  its gate would be reviewed. Lines at the end of `.gitattributes` unmark them with
+  `-linguist-generated`, the form that page gives, and `git check-attr` now reports them
+  `unset`: `docs/line_citations.json` (`scripts/check_doc_line_citations.py`),
+  `docs/qualifier_bindings.json` (`scripts/check_qualifier_bindings.py`),
+  `data/immunogenicity_dataset_v5_provenance.json` (`tools/check_dataset_provenance.py`),
+  `docs/strict_typing_ratchet.json` (`tools/check_strict_typing.py`),
+  `data/validation_baselines.json` (the baseline `src/continuous_validation.py` compares
+  against in `.github/workflows/iedb_benchmark.yml`), and every file that
+  `scripts/check_digest_portability.py` reads for recorded digests, through five glob
+  lines copied from its `PATTERNS`. The set was found by running `git check-attr` over
+  every tracked JSON file and searching the workflows, `scripts/` and `tools/` for each
+  name; the digest files needed that gate's own patterns, because it selects them by
+  glob. `docs/sbom.json`, which `tools/check_sbom_freshness.py` checks against an
+  artifact generated from the lockfile, stays collapsed. A new test,
+  `tests/test_gate_json_files_show_in_pr_diffs.py`, checks with `git check-attr`, reading
+  the index with the system and per-user attribute files switched off, that exactly these
+  files are unmarked, that none is marked binary, and that the SBOM stays collapsed; it
+  fails on the old `.gitattributes`.
+- **The guard against untargeted bandit suppressions now also refuses three forms that
+  name a test but that bandit reads as a blanket: `# nosecurity`, an id bandit does not
+  know such as `# nosec B999`, and a comma-joined run such as `# nosec B602,B999`.**
+  Bandit finds a suppression with a regex that has no word boundary after `nosec`, drops
+  any id it does not know with only a logged warning, and keeps only the last id of a
+  comma-joined run, so each of the three resolves to the empty set, which bandit reads as
+  "skip every test on this line" (measured 2026-11-30 (UTC) with bandit 1.9.4's own
+  parser). `tests/test_no_untargeted_nosec.py` accepted all three. It now reads each
+  comment with bandit's two regexes, copied verbatim from bandit 1.9.4, against a frozen
+  copy of bandit 1.9.4's 76 test ids, and accepts a comment only when it names at least
+  one id and bandit reads every id it names, so `# nosec B602,B603`, which suppresses
+  B603 alone, is refused too. Bandit also reads a word after the ids as a test name when
+  it is one, so `# nosec B602 exec_used` suppresses B102 as well; the test therefore also
+  freezes bandit 1.9.4's test names with the id each resolves to, and refuses a comment
+  unless bandit reads exactly the ids it names. Both frozen copies work without bandit,
+  as in CI's test job, which does not install it. Where bandit 1.9.4 is installed, the
+  test also compares the copied regexes, the frozen ids and names, and its reading of
+  each planted form with bandit's own, and runs bandit's parser on every scanned
+  suppression. A check that never skips requires the frozen version to equal the bandit
+  pin in `environments/requirements-security.txt`, so a bandit bump fails the suite until
+  the ids and names are regenerated, with the command in the failure message. The scan
+  covers `*.pyw` as well as `*.py`, bandit's default include. All 44 suppressions in the
+  scanned tree pass unchanged.
+- **A new test fails if any tracked content would be stored through Git LFS (security sweep
+  finding N-09).** Git LFS commits a small pointer in place of a file and keeps the content
+  elsewhere, so a gate that reads the committed blob, such as the diff-based path scan in
+  `pii_scan.yml`, would see only the pointer. Nothing here uses LFS: the root
+  `.gitattributes` is the only tracked one and assigns no `filter=lfs` (its one mention of
+  "lfs" is the word "CRLFs" in a comment), git resolves no `filter` attribute for any
+  tracked file, and no tracked blob is a pointer. The guard is cheap to trip: measured in a
+  throwaway repository on a workstation where git-lfs is installed and its filter
+  configured, staging a `.gitattributes` holding `*.bin filter=lfs` together with a `.bin`
+  file stored the file as a pointer. `tests/test_no_git_lfs_content.py` reads each tracked
+  `.gitattributes` for a `filter=lfs` line outside a comment, asks `git check-attr` for the
+  `filter` attribute of every tracked path, which also follows a macro, and fails on any
+  tracked blob that starts with the LFS pointer line. In throwaway repositories, a control
+  holding a commented-out LFS rule and the pointer line inside a file gives no finding; a
+  `filter=lfs` rule in a root or a nested `.gitattributes`, or reached through a macro,
+  gives one finding in each attribute check; a pointer gives one in the blob check; and a
+  rule matching no tracked file is seen by the line check alone.
+- **`docs/pipeline/dag.svg` is now stored as UTF-8, and a new test fails if any tracked file
+  is stored as UTF-16 or UTF-32 text (security sweep findings SCR-03 and S76-30).** The
+  pipeline diagram was ASCII-only text written as UTF-16LE with no byte-order mark, under an
+  XML declaration naming UTF-8, so git treated it as binary and a strict XML parser refused
+  it: Python's expat 2.8.1 reports `encoding specified in XML declaration is incorrect` on
+  the old file and parses the re-encoded one. Re-encoding changes no character: the
+  UTF-16LE reading of the old blob and the UTF-8 reading of the new one are the same 7,864
+  characters on 117 lines, all ASCII, with no CR and no byte-order mark. Nothing in the
+  tracked tree names, regenerates or pins the file, so no other record changes with it. A
+  UTF-16 or UTF-32 file puts a NUL byte beside every ASCII character, so a gate that matches
+  ASCII patterns against a file's bytes reads past it. `scripts/check_secrets.py` already
+  reads the wide encodings, but the path scan in `pii_scan.yml` greps the bytes of a diff:
+  measured locally in a throwaway repository with that workflow's own diff options and its
+  `/home/` pattern, a home-directory path on an added line of a UTF-8 file gave 1 hit and
+  the same line written as UTF-16LE gave 0. The new test,
+  `tests/test_tracked_text_is_not_wide_encoded.py`, reads every blob in the index, `data/`
+  and `results/` included, and flags a blob that starts with a UTF-16 or UTF-32 byte-order
+  mark, or holds a NUL byte, and decodes strictly in one of those encodings to text. The
+  decode first drops a trailing partial code unit, so wide text whose byte count is not
+  a whole number of code units is flagged too: a UTF-16LE or UTF-32LE body with one byte
+  appended read as clean before that. A blob also counts as wide text when, over at
+  least 16 code units, at least 95% of the bytes at the offset an ASCII character takes
+  in each unit are printable ASCII, a tab, a line break, a vertical tab, a form feed or
+  an escape, and at least 95% of the rest are NUL, which catches UTF-16 text holding
+  U+0000, whose strict decoding the control-character rule rejects. A binary such as the
+  tracked PNG images, which also hold NUL bytes, decodes to no such text, does not carry
+  that byte pattern, and passes. On the tree before this change the test flagged
+  `docs/pipeline/dag.svg` alone, and after it the test flags nothing. Its binary controls
+  now include a four-byte blob that decodes strictly only in UTF-16BE, so the
+  control-character rule is what rejects it, and a test fails if that rule stops being
+  what decides it; the only binary control before was a 67-byte PNG, whose odd byte
+  count failed every strict decode before that rule was reached. The `pii_scan.yml` path
+  scan itself is unchanged. UTF-8 text holding a few stray NUL bytes is not flagged: a
+  blob without a byte-order mark whose NULs are under 10% of its bytes, which holds no run
+  of 16 UTF-16 code units each carrying one byte of ASCII text beside a NUL, and which
+  decodes as UTF-8 to text once its NULs are removed, is set aside before the NUL-pattern
+  readings. Two ASCII bytes pair into one UTF-16 code unit that is neither a surrogate nor
+  a control, so without that rule 131 bytes of ASCII and one NUL read as UTF-16LE, and
+  once the decode dropped a trailing partial code unit, 132 bytes and one NUL read as
+  UTF-16BE as well. Text in another 8-bit encoding, such as cp1252, holding a stray NUL is
+  still named. The cost is any blob that passes those tests while holding wide text, for
+  example UTF-16 text whose every byte is ASCII text or NUL, such as hiragana from U+3041
+  to U+307E with one newline, which is byte for byte ASCII text holding one NUL; and a
+  UTF-8 file holding a UTF-16 segment without a byte-order mark that holds no run of 16
+  code units each carrying one byte of ASCII text beside a NUL, such as one 15-character
+  UTF-16LE line, which the test named before this change.
 - **`api/main.py` now answers 400 to any request whose `Host` header is not `localhost`
   or `127.0.0.1`, as a defence against DNS rebinding.** Binding the API to 127.0.0.1
   keeps other machines out, not a web page the local user visits: a page that
@@ -652,6 +761,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the override's return.
 
 ### Fixed
+- **`.dockerignore` now keeps `__pycache__` directories and `.pyc` files out of the build
+  context at any depth, not only at its root.** Docker matches each pattern from the root
+  of the context, and its `*` and `?` stop at a `/`, so the bare `__pycache__` and `*.pyc`
+  rules matched only top-level entries, while `**` matches any number of directories,
+  including none (Docker's build-context documentation, `.dockerignore` files). The two
+  rules now read `**/__pycache__` and `**/*.pyc`. With the `.dockerignore` matcher in
+  `tests/test_images_install_only_hashed_dependencies.py`, none of the 22 sources the
+  three Dockerfiles copy changes verdict, and a new test there refuses bytecode at the
+  root and under `api/`, `src/` and `functions/` while still admitting `src/__init__.py`;
+  it fails on the old rules.
 - **The Dependabot render-lockfile guard in `.github/workflows/dependency-lockfile-check.yml`
   now runs when the freshness check before it fails, which is the case Dependabot pull
   requests reach.** The `Block Dependabot from editing the hand-maintained render lockfile`
