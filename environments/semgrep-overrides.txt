@@ -48,7 +48,28 @@
 # and both semgrep jobs in .github/workflows/security.yml set up Python 3.11, the
 # version this lock is compiled for, so the lock has no interpreter slack.
 #
-# NOT EXPLOITABLE AS USED - every advisory above. Read in semgrep 1.179.0's
+# WHY, wcmatch (second advisory): wcmatch <= 12.0.4 carries GHSA-5fhc-4v76-7q52
+# (medium, CVSS 3.1 5.9, ReDoS; no CVE id on 2026-12-02): with GLOBSTAR, a
+# pattern with three or more `**` separated by other text costs roughly O(n^k)
+# on an n-character path it does not match. It is the case GHSA-53pm-wgxf-c6qf
+# left open, and 13.0 is the fix. The maintainer published it in the wcmatch
+# repository on 2026-12-01; `gh api advisories/GHSA-5fhc-4v76-7q52` returned 404
+# on 2026-12-02, so, like the four HIGH advisories above, no feed this repo
+# reads reports it. semgrep 1.187.0, the newest on PyPI on 2026-12-02, still
+# declares `wcmatch~=8.3` (wheel METADATA), so no semgrep upgrade reaches it.
+# wcmatch 13.0 declares `Requires-Python: >=3.11` and `bracex>=3.2.3` (wheel
+# METADATA, read 2026-12-02); the locked bracex 3.2.4 already meets that, so
+# the lock moves wcmatch 11.2 to 13.0 and nothing else. The upper bound stops at
+# the 13 series, as the previous one stopped at 11: wcmatch marks behaviour
+# changes BREAK in its major releases (12.0 and 13.0 both carry them). It still
+# admits 13.x releases after 13.0, none of them measured against semgrep
+# 1.179.0, so the CONSEQUENCES rule below applies inside the series too: re-run
+# the measurement before the pin moves past 13.0.
+#
+# NOT EXPLOITABLE AS USED - every advisory above except GHSA-5fhc-4v76-7q52,
+# which is shown unreachable for the blocking custom-rules scan only: for the
+# advisory `p/python` scan it is unmeasured, and 13.0 leaves one pattern shape
+# slow; the wcmatch bullet's GLOBSTAR paragraph below says both. Read in semgrep 1.179.0's
 # installed source; the lock is fixed because patched releases exist, not because
 # the scanner was exposed.
 #   - mcp: CI only runs `semgrep scan`, which never starts an MCP server, so the
@@ -82,6 +103,22 @@
 #     multi-star pattern needs an edit to the rules the scan loads. No call in
 #     semgrep passes BRACE or EXTGLOB, and wcmatch reaches bracex only under
 #     BRACE, so the extglob and bracex advisories are not reached at all.
+#     GLOBSTAR IS passed, so the `**` advisory's flag condition holds. Its
+#     pattern condition is three or more `**`, each followed by other text.
+#     semgrep's `preprocess_path_patterns` prefixes `**/` to an unanchored
+#     pattern before matching (the `/**` it also appends is a final `**`, which
+#     the advisory says grows only linearly), so a rule pattern with two `**`
+#     of its own is enough. The 19 `paths:` patterns in semgrep-rules/ carry no
+#     `**`, and the 14 distinct patterns the blocking scan passes at run time
+#     carry at most one `**` followed by text. The `p/python` ruleset is
+#     fetched from the registry at run time, so its patterns cannot be counted
+#     from this tree: for the advisory scan this one is unmeasured, not shown
+#     unreachable. The path is a file the scan reads, so a pull request that
+#     adds a long path chooses the input; the cost lands on that run's job.
+#     13.0 does not cover one shape under semgrep's flags, which set DOTGLOB
+#     but not NODOTDIR: text that can match `.` or `..`, such as `.*`, between
+#     `**`. `**/.*/**/.*/**/.*/**/*.py` took 5.3 s on a 505-byte path
+#     under 13.0.
 #
 # Measured before adopting it, semgrep 1.179.0 under the previous lock (mcp
 # 1.29.0, opentelemetry 1.37.0 / 0.58b0) and this one (mcp 1.30.0,
@@ -107,6 +144,13 @@
 # custom-rules argv exited 0 with 0 results over the same file set under
 # wcmatch 8.5.2 and 11.2, and scripts/check_semgrep_rule_fixtures.py passed
 # under both. The advisory `p/python` scan was not re-run for it.
+# The move to 13.0 was measured on Windows / Python 3.11 only, each lock
+# installed `--require-hashes --no-deps --target` into its own directory: the
+# blocking custom-rules argv exited 0 with 0 results, 7 rules over 244 files,
+# under wcmatch 11.2 and 13.0; each of the 6,860 `globmatch` calls that scan
+# made returned the same result under both; and
+# scripts/check_semgrep_rule_fixtures.py passed under both. Neither the
+# advisory `p/python` scan nor Linux was measured for it.
 #
 # CONSEQUENCES:
 #   - The lock no longer satisfies semgrep's own metadata (uv, given the lock
@@ -135,7 +179,7 @@
 # admit opentelemetry-api>=1.45.2, bump semgrep and delete the five
 # opentelemetry lines together.
 # EXIT CONDITION (wcmatch): once a semgrep release's wcmatch range admits
-# wcmatch>=11.2, bump semgrep and delete the wcmatch line.
+# wcmatch>=13.0, bump semgrep and delete the wcmatch line.
 # When all three have happened, delete this file and the spec's `overrides=` entry
 # in tools/update_dependencies.py and its OVERRIDDEN_SPECS entry in
 # tests/test_dependency_tooling.py, drop --no-deps from security.yml's two
@@ -146,4 +190,4 @@ opentelemetry-sdk>=1.45.1,<1.46
 opentelemetry-exporter-otlp-proto-http>=1.45.1,<1.46
 opentelemetry-instrumentation-requests>=0.66b1,<0.67
 opentelemetry-instrumentation-threading>=0.66b1,<0.67
-wcmatch>=11.2,<12
+wcmatch>=13.0,<14

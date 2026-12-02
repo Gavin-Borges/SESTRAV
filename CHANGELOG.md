@@ -17,6 +17,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **The semgrep tool lock moves wcmatch from 11.2 to 13.0, closing GHSA-5fhc-4v76-7q52
+  (medium, no CVE id).** With GLOBSTAR, wcmatch <= 12.0.4 matches a pattern with three or more
+  `**` separated by other text in time that grows as a high power of the path length
+  (regular-expression denial of service); 13.0 is the fix. 13.0 still leaves text that can match
+  `.` or `..`, such as `.*`, between `**` slow under semgrep's flags, which set DOTGLOB without
+  NODOTDIR; no custom rule has that shape. The maintainer published the advisory in the wcmatch
+  repository on 2026-12-01 and GitHub's advisory database did not carry it on 2026-12-02, so
+  Dependabot did not report it. semgrep 1.179.0, the pinned release, and 1.187.0 both declare
+  `wcmatch~=8.3`, so the wcmatch line of `environments/semgrep-overrides.txt` becomes
+  `wcmatch>=13.0,<14` and the lock is recompiled with
+  `tools/update_dependencies.py --ci-env semgrep --target wcmatch`. Exactly one pin moves: wcmatch
+  13.0 requires `bracex>=3.2.3`, which the locked bracex 3.2.4 meets.
+  `tests/test_dependency_tooling.py` raises the semgrep lock's wcmatch floor to 13.0. Installs of
+  that lock stay `--no-deps`.
 - **`scripts/run_prime_wrapper.py` now resolves the native PRIME binary only at the
   installer's own root, and no longer runs a PRIME it finds beside itself or on PATH.**
   The wrapper previously searched the current directory, `./`, `../PRIME2.1/` and
