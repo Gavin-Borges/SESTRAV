@@ -17,9 +17,10 @@ time, so whatever value THIS process started with is already baked in and
 cannot be varied from inside a test. The subprocess only imports conftest.py
 and reads hypothesis.settings.default.max_examples straight back - it does not
 run pytest or parse `--hypothesis-show-statistics` text. That text format is
-not version-stable: this repo pins hypothesis==6.165.10 (requirements.txt), an
-earlier version of this test was written and measured against 6.157.1, and its
-statistics-scraping logic silently matched zero lines on the pinned version.
+not version-stable: when this test was written requirements.txt pinned
+hypothesis==6.165.10, an earlier version of this test had been written and
+measured against 6.157.1, and its statistics-scraping logic silently matched
+zero lines on the pinned version.
 Reading settings.default directly has no such surface - register_profile,
 load_profile and settings.default are the stable public API this fix itself
 depends on.

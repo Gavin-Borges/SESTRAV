@@ -361,7 +361,7 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
       the pin stayed at 1.65.0. It was given as the reason the demo lock could not move,
       and raising the pin to 1.66.1 is how the lock moved.
     - That `pip install ".[demo]"` (the route `USAGE.md` documents) resolves Pillow 12.x.
-      The `[demo]` extra declares `streamlit>=1.54.0` with no upper bound, so a fresh
+      The `[demo]` extra then declared `streamlit>=1.54.0` with no upper bound, so a fresh
       resolve can select streamlit 1.66.1 and Pillow 13.0.0, and
       `uv pip compile pyproject.toml --extra demo` does, for Python 3.11 and 3.13 on Linux
       and on Windows (measured 2026-10-22T20:38Z).
@@ -625,6 +625,28 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     advisory, if tracked code starts calling `anyio.run_process()` or
     `anyio.open_process()`, or if a package these locks pin starts passing either one a
     single `PathLike` command.
+  - **Re-reviewed on 2026-11-29 (UTC),** one day after the first weekly date. anyio has
+    no release after 4.16.0, which is still the newest on GitHub's releases and tags and
+    in PyPI's version list, and GitHub's compare of `4.16.0...71f5af9dbd` puts the fix
+    18 commits ahead of 4.16.0 and 0 behind it, so no release carries it. GitHub's
+    advisory database still returns 404 for the advisory, and pip-audit's OSV and PyPI
+    feeds report nothing against anyio 4.14.2. The five locks above still pin anyio
+    4.14.2, no other tracked lock pins it, and no tracked Python file calls anyio. The
+    six packages the locks record as requiring anyio are at fastapi 0.163.2, starlette
+    1.3.1, streamlit 1.66.1, httpx 0.28.1, mcp 1.30.0 and sse-starlette 3.4.4, and in
+    those versions the only calls to `open_process` or `run_process` are still mcp
+    1.30.0's three, each passing `[command, *args]`. The acceptance and its triggers
+    stand; the next weekly re-review is due 2026-12-05 (UTC).
+  - **Re-checked on 2026-11-30 (UTC) for a routine relock** that moved fastapi from
+    0.163.2 to 0.165.0 and starlette from 1.3.1 to 1.10.0 in `requirements.txt`,
+    `environments/requirements.lock`, `environments/requirements-api.txt` and
+    `environments/requirements-demo.txt`; `environments/requirements-semgrep.txt` keeps
+    starlette 1.3.1. All five locks above still pin anyio 4.14.2, which both new releases
+    admit (fastapi 0.165.0 requires `anyio>=4.1.0`, starlette 1.10.0 `anyio>=4.0.0,<5`),
+    and the same six packages still require it. No `.py` file in the fastapi 0.165.0 or
+    the starlette 1.10.0 wheel, each matching its locked sha256, names `open_process` or
+    `run_process`, so mcp 1.30.0's three remain the only such calls. This re-check moves
+    no date: the acceptance, its triggers and the 2026-12-05 (UTC) re-review stand.
 
 - **websockets: unbounded empty fragments can exhaust process memory
   (GHSA-6m5v-9gmr-5665):** Risk-accepted on 2026-11-28 (UTC) by maintainer
@@ -645,6 +667,11 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     2026-11-28 (UTC) in `environments/requirements-demo.txt`, the only tracked lock that
     pins websockets. It arrives through streamlit; no `pyproject.toml` extra and no
     `requirements*.in` file names it. The advisory gives 17.4 as the patched version.
+    **Changed 2026-11-29 (UTC):** `main` has pinned websockets 17.4, outside the affected
+    range, since #848 (`dda45bdb`, merged 2026-11-29T04:48:10Z), before the 30-day target,
+    and on 2026-11-29 the dependency graph lists websockets 17.4. The 16.1.1 readings in
+    this entry are as of 2026-11-28. The acceptance does not lapse with the lift: what it
+    now accepts is the sans-I/O path described under Severity, which 17.4 does not bound.
   - **Severity:** Medium (per the advisory, CVSS 3.1 5.3,
     `AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L`). Reachable on the demo's path. The demo image
     runs `streamlit run app/demo.py`, and streamlit 1.66.1 serves it on uvicorn 0.54.0 with
@@ -676,6 +703,38 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     17.4 caps fragments only in websockets' own asyncio, sync, trio and legacy assemblers,
     so the lift takes the pin out of the advisory's range but does not bound memory in
     this path, and no uvicorn release or advisory addresses it as of 2026-11-28.
+    **Added 2026-11-29 (UTC), on DNS rebinding:** loopback-only exposure keeps other hosts
+    out, but not a web page the local user visits. If that page's own name is re-pointed
+    at `127.0.0.1` (DNS rebinding), the browser opens the demo's WebSocket on the loopback
+    port with that name in both its `Host` and its `Origin` header, and with
+    `server.allowedHosts` empty, streamlit's default, streamlit accepts it. Measured on
+    loopback with streamlit 1.66.1: a handshake shaped that way got 101 and a session.
+    That a browser completes such an attack was not measured. The advisory's frame pattern
+    is not reachable from such a page, by inference from the browser API and not measured:
+    a page's `WebSocket` API sends whole messages, the browser chooses the framing and
+    finishes every message it starts, and a page cannot set the `Upgrade` header with
+    `fetch`, so it cannot send an endless run of empty non-final continuation frames. The
+    change that adds this note sets `server.allowedHosts = ["localhost", "127.0.0.1"]` in
+    `app/.streamlit/config.toml`; with it the same handshake got HTTP 403, while
+    handshakes whose `Host` names `localhost` or `127.0.0.1`, with a matching `Origin` or
+    none, still got 101. The demo image reads the list too, since its CMD flags do not set
+    it. It needs streamlit 1.61.0 or later, now the `[demo]` floor in `pyproject.toml`,
+    and in streamlit 1.66.1, the demo lock's pin, it covers the WebSocket only: the HTTP
+    routes check no `Host` and, with `server.scriptHealthCheckEnabled` off (its default),
+    run neither a session nor the script. streamlit 1.67.0, which the floor admits, adds
+    agent API routes under `/_stcore/agent/`; with `server.enableAgentApi` on (off by
+    default), its interact and MCP routes run a session over HTTP and refuse a `Host`
+    outside the list. The WebSocket of a page whose origin streamlit allows is still
+    accepted on any port: one served from `localhost`, `127.0.0.1` or `0.0.0.0`, from the
+    hostname of a manually set `browser.serverAddress`, from the machine's internal or
+    external IP address, or from a `server.corsAllowedOrigins` entry, per streamlit
+    1.66.1's `is_url_from_allowed_origins`; with `server.enableCORS` off, any origin. So
+    the Severity bullet's "from
+    any client that sends no Origin header" now holds for a client whose `Host` header
+    names `localhost` or `127.0.0.1`. The list stops browsers only: a client that is not
+    a browser sets its own `Host`, so one on this host, or on any host that can reach
+    the port, is still admitted. The acceptance, its expiry and its re-review triggers
+    do not change.
   - **Suppression:** none. There is no Dependabot alert to dismiss, and
     `environments/accepted_advisories.toml` gains no entry. If pip-audit reports the
     advisory against `environments/requirements-demo.txt`, the all-locks step

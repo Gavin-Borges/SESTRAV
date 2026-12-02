@@ -144,11 +144,14 @@ them, find the tier it belongs to.
 
 ### The setuptools floor (and the override that used to be needed)
 
-`requirements.in` pins `setuptools==84.1.0`, `environments/requirements-lock.in`
-floors it at `>=84.1.0`, and `pyproject.toml`'s `[build-system]` requires
-`setuptools>=84.1.0`. 84.1.0 is the first release patched for
-GHSA-xmj3-9gf7-h52w, so today the pin and both floors coincide with the advisory
-minimum. Before 2026-10-24 `pyproject.toml`'s floor stood at 83.0.0, the fix for
+`requirements.in` pins `setuptools==84.2.1`, and
+`environments/requirements-ci-build.in` pins the same release for the release
+build, which `tests/test_release_build_uses_hashed_backend.py` requires.
+`environments/requirements-lock.in` floors it at `>=84.1.0`, and `pyproject.toml`'s
+`[build-system]` requires `setuptools>=84.1.0`. 84.1.0 is the first release
+patched for GHSA-xmj3-9gf7-h52w, so both floors sit at the advisory minimum; the
+pins moved on to 84.2.1 in a routine bump on 2026-11-30 that left both floors
+alone. Before 2026-10-24 `pyproject.toml`'s floor stood at 83.0.0, the fix for
 GHSA-h35f-9h28-mq5c, which every 84.x still closes, and `requirements-lock.in`'s at
 84.0.0, where the routine bump had taken it with the pin. The rule is unchanged:
 `pyproject.toml` states the security minimum rather than tracking the pin, and
