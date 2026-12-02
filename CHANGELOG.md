@@ -71,6 +71,350 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   do not run. The test runs inside pytest, so a pytest configuration file added in the
   same change could deselect it; pinning the workflows' own configuration is separate
   work.
+- **The upstream advisory watch now reports doubtful pins it counted as FIXED, and lock
+  lines it skipped.** Where this differs from the entry below that adds the watch, this one
+  is current. A pin outside a range that no version satisfies (`>= 2.0, < 1.0`,
+  `= 1.0, = 2.0`) is UNPARSABLE. A pin that would have read FIXED is now UNDETERMINED when
+  it is above a range's upper bound and the entry has a patched-versions text that does not
+  resolve it (`< 3.0` patched `3.2` no longer clears 3.1); when it is outside a range whose
+  `= X` clause stands beside others, unless it is above X and the patched versions resolve
+  it; when it is outside a range while a patched version at or below the lower bound, even
+  one written inside a clause the watch cannot otherwise read (`1.26.19 (backport)`,
+  `urllib3-1.26.19`), is above it; or when it has a non-zero epoch. Such a version counts
+  on any release line, since it shows the range is incomplete below its lower bound, so
+  against `>= 2.0.0, < 2.2.2` patched `2.2.2, 1.26.19` the pin 1.25.11 is UNDETERMINED too.
+  That does not apply where the readable patched versions at or below the lower bound
+  resolve the pin on its own release line, read as the entry below reads a list of several:
+  against `>= 1.8.0, < 1.8.2` patched `1.8.2, 1.7.4, 1.6.2` the pin 1.6.3 is FIXED, since
+  1.6.2 is the fix on its line, while 1.6.1, below it, is UNDETERMINED. A list holding a
+  clause the watch cannot otherwise read has no such exception, whether a version is
+  written inside that clause or not, since such a clause may be the fix on the pin's line:
+  with `1.6.9 (backport)` or `see notes` added to that list the pin 1.6.3 is UNDETERMINED,
+  as it is against `1.8.2, 1.7.4 (backport), 1.6.2 (backport)`. A patched version
+  at or below a range's lower bound no longer resolves a pin, so against patched `1.9` the
+  pin 2.5 is now IN_RANGE for `>= 2.0` and UNDETERMINED for `= 2.0`. Beside an IN_RANGE row,
+  another entry's unread or unresolved row for the same advisory and pin is now reported
+  too, so accepting the advisory cannot hide it; the two patched-version doubts about a
+  pin outside an entry's range are not, since the IN_RANGE entry answers them, unless the
+  doubting entry's own range carries an `= X` clause: such a doubt is then kept beside the
+  IN_RANGE row, accepted or not, so against `= 2.0, < 3.0` patched `1.8.2, 1.7.4, 1.6.9`,
+  beside an accepted `>= 1.0` entry, the pins 1.7.0 and 1.7.4 both fail the run, where
+  before only 1.7.4 did. The watch prints at most one doubt per advisory and pin, so in an
+  advisory with three or more entries the row shown for a pin can be a different entry's
+  than before; such a run fails either way. Locks are
+  now read the way pip joins their lines, so indented or spaced pins and a second version
+  of a package under another marker are checked, and a line that can install something
+  other than one exact PEP 440 version of a named package (`===1.0.tar.gz` is a local file
+  to pip) is printed as UNREAD and makes the run exit 2. On a live run over the 16 locks
+  on 2026-11-29, four rows moved from FIXED to UNDETERMINED (one aiohttp, two GitPython
+  and one pillow advisory, whose patched-versions texts are `4.14.2` against `<= 3.14.1`,
+  `<= 3.1.57` twice and `Pillow 12.1.1`), the other 414 rows were unchanged, no line was
+  UNREAD and the exit code stayed 1. All four pins are above the first patched version
+  GitHub's global advisory database gave that day (aiohttp 3.14.2, GitPython 3.1.57 for
+  both advisories, pillow 12.1.1); the repository advisories' patched text is malformed or
+  names another release. An acceptance cannot clear an UNDETERMINED row, so these four
+  recur until upstream corrects that text.
+- **Pull-request diffs now show the JSON files that hold the reference a gate checks
+  other files against, which `.gitattributes` had collapsed along with every other JSON
+  file.** Its `*.json linguist-generated=true` marks every JSON file generated, and GitHub
+  hides a generated file's diff by default (GitHub Docs, "Customizing how changed files
+  appear on GitHub"), so a change to such a file was collapsed exactly where a weakening of
+  its gate would be reviewed. Lines at the end of `.gitattributes` unmark them with
+  `-linguist-generated`, the form that page gives, and `git check-attr` now reports them
+  `unset`: `docs/line_citations.json` (`scripts/check_doc_line_citations.py`),
+  `docs/qualifier_bindings.json` (`scripts/check_qualifier_bindings.py`),
+  `data/immunogenicity_dataset_v5_provenance.json` (`tools/check_dataset_provenance.py`),
+  `docs/strict_typing_ratchet.json` (`tools/check_strict_typing.py`),
+  `data/validation_baselines.json` (the baseline `src/continuous_validation.py` compares
+  against in `.github/workflows/iedb_benchmark.yml`), and every file that
+  `scripts/check_digest_portability.py` reads for recorded digests, through five glob
+  lines copied from its `PATTERNS`. The set was found by running `git check-attr` over
+  every tracked JSON file and searching the workflows, `scripts/` and `tools/` for each
+  name; the digest files needed that gate's own patterns, because it selects them by
+  glob. `docs/sbom.json`, which `tools/check_sbom_freshness.py` checks against an
+  artifact generated from the lockfile, stays collapsed. A new test,
+  `tests/test_gate_json_files_show_in_pr_diffs.py`, checks with `git check-attr`, reading
+  the index with the system and per-user attribute files switched off, that exactly these
+  files are unmarked, that none is marked binary, and that the SBOM stays collapsed; it
+  fails on the old `.gitattributes`.
+- **The guard against untargeted bandit suppressions now also refuses three forms that
+  name a test but that bandit reads as a blanket: `# nosecurity`, an id bandit does not
+  know such as `# nosec B999`, and a comma-joined run such as `# nosec B602,B999`.**
+  Bandit finds a suppression with a regex that has no word boundary after `nosec`, drops
+  any id it does not know with only a logged warning, and keeps only the last id of a
+  comma-joined run, so each of the three resolves to the empty set, which bandit reads as
+  "skip every test on this line" (measured 2026-11-30 (UTC) with bandit 1.9.4's own
+  parser). `tests/test_no_untargeted_nosec.py` accepted all three. It now reads each
+  comment with bandit's two regexes, copied verbatim from bandit 1.9.4, against a frozen
+  copy of bandit 1.9.4's 76 test ids, and accepts a comment only when it names at least
+  one id and bandit reads every id it names, so `# nosec B602,B603`, which suppresses
+  B603 alone, is refused too. Bandit also reads a word after the ids as a test name when
+  it is one, so `# nosec B602 exec_used` suppresses B102 as well; the test therefore also
+  freezes bandit 1.9.4's test names with the id each resolves to, and refuses a comment
+  unless bandit reads exactly the ids it names. Both frozen copies work without bandit,
+  as in CI's test job, which does not install it. Where bandit 1.9.4 is installed, the
+  test also compares the copied regexes, the frozen ids and names, and its reading of
+  each planted form with bandit's own, and runs bandit's parser on every scanned
+  suppression. A check that never skips requires the frozen version to equal the bandit
+  pin in `environments/requirements-security.txt`, so a bandit bump fails the suite until
+  the ids and names are regenerated, with the command in the failure message. The scan
+  covers `*.pyw` as well as `*.py`, bandit's default include. All 44 suppressions in the
+  scanned tree pass unchanged.
+- **A new test fails if any tracked content would be stored through Git LFS (security sweep
+  finding N-09).** Git LFS commits a small pointer in place of a file and keeps the content
+  elsewhere, so a gate that reads the committed blob, such as the diff-based path scan in
+  `pii_scan.yml`, would see only the pointer. Nothing here uses LFS: the root
+  `.gitattributes` is the only tracked one and assigns no `filter=lfs` (its one mention of
+  "lfs" is the word "CRLFs" in a comment), git resolves no `filter` attribute for any
+  tracked file, and no tracked blob is a pointer. The guard is cheap to trip: measured in a
+  throwaway repository on a workstation where git-lfs is installed and its filter
+  configured, staging a `.gitattributes` holding `*.bin filter=lfs` together with a `.bin`
+  file stored the file as a pointer. `tests/test_no_git_lfs_content.py` reads each tracked
+  `.gitattributes` for a `filter=lfs` line outside a comment, asks `git check-attr` for the
+  `filter` attribute of every tracked path, which also follows a macro, and fails on any
+  tracked blob that starts with the LFS pointer line. In throwaway repositories, a control
+  holding a commented-out LFS rule and the pointer line inside a file gives no finding; a
+  `filter=lfs` rule in a root or a nested `.gitattributes`, or reached through a macro,
+  gives one finding in each attribute check; a pointer gives one in the blob check; and a
+  rule matching no tracked file is seen by the line check alone.
+- **`docs/pipeline/dag.svg` is now stored as UTF-8, and a new test fails if any tracked file
+  is stored as UTF-16 or UTF-32 text (security sweep findings SCR-03 and S76-30).** The
+  pipeline diagram was ASCII-only text written as UTF-16LE with no byte-order mark, under an
+  XML declaration naming UTF-8, so git treated it as binary and a strict XML parser refused
+  it: Python's expat 2.8.1 reports `encoding specified in XML declaration is incorrect` on
+  the old file and parses the re-encoded one. Re-encoding changes no character: the
+  UTF-16LE reading of the old blob and the UTF-8 reading of the new one are the same 7,864
+  characters on 117 lines, all ASCII, with no CR and no byte-order mark. Nothing in the
+  tracked tree names, regenerates or pins the file, so no other record changes with it. A
+  UTF-16 or UTF-32 file puts a NUL byte beside every ASCII character, so a gate that matches
+  ASCII patterns against a file's bytes reads past it. `scripts/check_secrets.py` already
+  reads the wide encodings, but the path scan in `pii_scan.yml` greps the bytes of a diff:
+  measured locally in a throwaway repository with that workflow's own diff options and its
+  `/home/` pattern, a home-directory path on an added line of a UTF-8 file gave 1 hit and
+  the same line written as UTF-16LE gave 0. The new test,
+  `tests/test_tracked_text_is_not_wide_encoded.py`, reads every blob in the index, `data/`
+  and `results/` included, and flags a blob that starts with a UTF-16 or UTF-32 byte-order
+  mark, or holds a NUL byte, and decodes strictly in one of those encodings to text. The
+  decode first drops a trailing partial code unit, so wide text whose byte count is not
+  a whole number of code units is flagged too: a UTF-16LE or UTF-32LE body with one byte
+  appended read as clean before that. A blob also counts as wide text when, over at
+  least 16 code units, at least 95% of the bytes at the offset an ASCII character takes
+  in each unit are printable ASCII, a tab, a line break, a vertical tab, a form feed or
+  an escape, and at least 95% of the rest are NUL, which catches UTF-16 text holding
+  U+0000, whose strict decoding the control-character rule rejects. A binary such as the
+  tracked PNG images, which also hold NUL bytes, decodes to no such text, does not carry
+  that byte pattern, and passes. On the tree before this change the test flagged
+  `docs/pipeline/dag.svg` alone, and after it the test flags nothing. Its binary controls
+  now include a four-byte blob that decodes strictly only in UTF-16BE, so the
+  control-character rule is what rejects it, and a test fails if that rule stops being
+  what decides it; the only binary control before was a 67-byte PNG, whose odd byte
+  count failed every strict decode before that rule was reached. The `pii_scan.yml` path
+  scan itself is unchanged. UTF-8 text holding a few stray NUL bytes is not flagged: a
+  blob without a byte-order mark whose NULs are under 10% of its bytes, which holds no run
+  of 16 UTF-16 code units each carrying one byte of ASCII text beside a NUL, and which
+  decodes as UTF-8 to text once its NULs are removed, is set aside before the NUL-pattern
+  readings. Two ASCII bytes pair into one UTF-16 code unit that is neither a surrogate nor
+  a control, so without that rule 131 bytes of ASCII and one NUL read as UTF-16LE, and
+  once the decode dropped a trailing partial code unit, 132 bytes and one NUL read as
+  UTF-16BE as well. Text in another 8-bit encoding, such as cp1252, holding a stray NUL is
+  still named. The cost is any blob that passes those tests while holding wide text, for
+  example UTF-16 text whose every byte is ASCII text or NUL, such as hiragana from U+3041
+  to U+307E with one newline, which is byte for byte ASCII text holding one NUL; and a
+  UTF-8 file holding a UTF-16 segment without a byte-order mark that holds no run of 16
+  code units each carrying one byte of ASCII text beside a NUL, such as one 15-character
+  UTF-16LE line, which the test named before this change.
+- **`api/main.py` now answers 400 to any request whose `Host` header is not `localhost`
+  or `127.0.0.1`, as a defence against DNS rebinding.** Binding the API to 127.0.0.1
+  keeps other machines out, not a web page the local user visits: a page that
+  re-resolves its own hostname to 127.0.0.1 would have its requests to the API treated
+  as same-origin by the browser, and could read every route. What was measured is the
+  server's half: started on 127.0.0.1 with the locked fastapi 0.163.2, starlette 1.3.1
+  and uvicorn 0.54.0, the API answered 200 to `Host: attacker.example:<port>` on
+  `/health`, `/model-card` and `/openapi.json`. That a browser completes such an attack
+  was not measured. A rebound request still carries the page's own hostname, so the app
+  now runs Starlette's `TrustedHostMiddleware`, through fastapi's re-export, allowing
+  those two names with or without a port; the same server then answered 400 to that Host
+  on those three routes and on `POST /score`. Every Host the repository sends to a running API is
+  on the list: the Compose healthcheck probes `http://localhost:8000/ready` and README.md
+  documents `http://localhost:8000`. Nothing calls the API by its Compose service name
+  (the demo makes no HTTP call), so no override was added, and a caller on `sestrav_net`
+  that used `api:8000` would get 400; README.md now says so, and that `0.0.0.0:8000` and
+  `[::1]:8000` get 400 too. How the middleware matches changed with the starlette pin.
+  Starlette 1.3.1 matched the Host up to its first colon exactly and case-sensitively, so
+  it allowed `localhost:evil` and refused `LOCALHOST`, and could not allow an IPv6 literal.
+  Starlette 1.10.0, the version now locked, reads the Host as a name and an optional
+  all-digit port and compares the name lowercased, so it refuses `localhost:evil`,
+  `localhost:` and `localhost:8000:9` and allows `LOCALHOST` and `Localhost:8000`, as
+  measured on Linux with fastapi 0.165.0 and uvicorn 0.54.0; it would allow `[::1]` if
+  listed, but the service listens on IPv4 only, so it is not; only spellings of the two
+  listed names are newly accepted. `tests/test_api_trusted_host.py` drives the ASGI app
+  with foreign, empty, missing and loopback Hosts, checks that the middleware is installed
+  once with exactly those two names, and checks the Compose healthcheck's own Host.
+  `docs/threat_model.md` gains row T9, and its section 1, its section 3 boundary row and
+  the demo's T8 row now point to it. The Streamlit demo is not covered by this change.
+- **`api/main.py` now answers 413 to a request body larger than 16 KiB (16,384 bytes), so
+  `/score` no longer reads, and echoes back, a body of any size.** Nothing in the stack
+  capped a request body: uvicorn 0.54.0 has no body-size setting and Starlette's
+  `Request.body()` reads every chunk. Measured on Windows with the locked fastapi 0.163.2,
+  starlette 1.3.1 and uvicorn 0.54.0, a 64 MiB `/score` body whose `sequence` was the
+  oversized field was read in full, sent with or without `Content-Length`, and answered 422
+  with that value echoed in a 64.0 MiB response, while the server process's peak working
+  set rose from 61.7 MiB to 318.1 MiB. `PeptideInput` bounds what the model reads, not the
+  body: unknown keys are ignored, whitespace is free and a key may repeat. The longest body
+  that carries only the two fields is 229 bytes, with every character written as a JSON
+  escape, and the README example is 47; the cap is more than 64 times the former. A new
+  pure-ASGI `BodySizeLimitMiddleware` answers 413 to a `Content-Length` over the cap before
+  reading any body and 400 to one that is repeated or not all digits; otherwise it counts
+  the body as it arrives and answers 413 once the count passes the cap, whatever
+  `Content-Length` said. Under uvicorn that 400 is defence in depth: h11 answers a signed,
+  non-numeric or over-20-digit `Content-Length`, or two different ones, with its own 400
+  before the app runs, and merges two identical ones into one. The app is called only
+  with a complete body within the cap, so a 413 never follows a response the app had
+  started. The middleware runs inside
+  `TrustedHostMiddleware`, so a foreign `Host` still gets 400 before the app reads any of
+  its body. On the same stack after the change, 64 MiB bodies sent with `Content-Length`
+  or chunked got a 39-byte 413 and the server's peak working set was 63.4 MiB, and a body
+  at the cap reached `/score`, whose 422 echo is now bounded by the cap. Each of the
+  middleware's refusals carries `Connection: close`, so uvicorn closes the connection once
+  the response is sent. Without the header it kept a keep-alive connection open and read
+  and discarded whatever body the client went on sending, without limit: on Linux with
+  fastapi 0.165.0, starlette 1.10.0 and uvicorn 0.54.0, the versions now locked, a client
+  that went on streaming a chunked body after reading the 413 had over 20,000 MiB accepted
+  in 8 seconds, and one that had declared a 10^15-byte `Content-Length` over 6,000 MiB.
+  With the header the same clients' writes were reset instead of being read without limit,
+  after no more than the socket buffers could hold; a request pipelined behind a 413 is no
+  longer answered, and `Expect: 100-continue` still gets the 413 before any body is sent. A
+  client still uploading when the 413 is sent may see the reset instead of the 413: on
+  Windows with the earlier pins, one that had sent `Connection: close` itself did; on Linux
+  with the new pins, one that streamed without pausing read the 413 in each of three runs
+  before its writes were reset. Starlette's 400 to a foreign `Host` sets no `Connection`
+  header, so `CloseOnUnreadBodyMiddleware`, the outermost of the app's own middleware, adds
+  `Connection: close` to any response passing through it that starts before the server has
+  handed over the request's final body message. Without it, after that 400 uvicorn read and
+  discarded whatever body the client went on sending: on the same stack, over 28,000 MiB of
+  chunked body in 8 seconds and, after a declared 10^15-byte `Content-Length`, over
+  6,500 MiB, in each of five runs. With it the client's writes were reset as after the 413,
+  and a foreign-`Host` 400 to a request with no body closes the connection too. A
+  response that starts after the whole body has been received is unchanged: two `/score`
+  requests pipelined in one write were both answered and neither response carried a
+  `Connection` header, and every `Host` measured in the entry above gets the same status
+  as before. The cap keeps its own `Connection: close`, because a 413 sent on the chunk
+  that completes the body comes after that final message. No setting widens the cap.
+  `tests/test_api_body_size_cap.py` drives the ASGI app, the cap and the outer wrapper
+  directly, checks that every refusal, the foreign-`Host` 400 included, carries one
+  `Connection: close` and that a response the app sends after the body carries none, and
+  pins the constant and the order of the three middlewares. Only the body is bounded:
+  slow senders and many concurrent requests were not measured.
+- **The demo's WebSocket now refuses any `Host` other than `localhost` and `127.0.0.1`, so
+  a web page re-pointed at loopback by DNS rebinding no longer gets a demo session.**
+  Binding `127.0.0.1` keeps other hosts out but not a page the local user visits: once the
+  page's own name resolves to `127.0.0.1`, the browser connects to the loopback port with
+  that name as `Host` and the page's origin as `Origin`, and with `server.allowedHosts`
+  empty, streamlit's default, streamlit accepts the WebSocket that the demo's browser
+  sessions run over. Measured on loopback with streamlit 1.66.1 (the demo lock's pin), from exports of
+  the previous tree and of this one, launching `streamlit run app/demo.py`: a handshake
+  shaped that way got 101 on the previous tree, and with a probe script beside its config
+  a session and the script's output; with this change it got HTTP 403, as did the same
+  `Host` with no `Origin` and a `Host` of `[::1]`, of a LAN-style address (`192.0.2.10`)
+  or of a service name (`demo`), while `localhost` and `127.0.0.1`, with a matching
+  `Origin` or none, still got 101 (with a matching `Origin` and the probe script, a
+  session and its output too). That a browser completes such an attack was not measured.
+  `app/.streamlit/config.toml` now sets
+  `server.allowedHosts = ["localhost", "127.0.0.1"]`. In streamlit 1.66.1 it covers the
+  WebSocket only: `/`, `/_stcore/health` and `/_stcore/host-config` still answered 200 to
+  a foreign `Host`, and with `server.scriptHealthCheckEnabled` off (its default) no HTTP
+  route runs a session or the script. 1.67.0, which the `[demo]` floor admits, adds agent
+  API routes under `/_stcore/agent/`; with `server.enableAgentApi` on (off by default),
+  its interact and MCP routes run a session over HTTP and refuse a `Host` outside the
+  list. The WebSocket of a page whose origin streamlit allows is still accepted on any
+  port, such as one served from `localhost` (an `Origin` of `http://localhost:3000` got
+  101) or `127.0.0.1`. The list stops browsers only: a client that is not a browser, on
+  this host or on any host that can reach the port, sends whatever `Host` it likes. A
+  `--server.allowedHosts` flag, or the environment variable
+  `STREAMLIT_SERVER_ALLOWED_HOSTS` (space-separated) or
+  `STREAMLIT_RUN_SERVER_ALLOWEDHOSTS`, replaces the list.
+  `Dockerfile.demo`'s CMD flags do not set
+  it, so the container enforces it too: a browser that opens the demo as `localhost` or
+  `127.0.0.1` is unaffected, and one that reaches it by any other name loads the page but
+  gets no session (read from the files; no image was built). streamlit added the option in
+  1.61.0, per its tagged `lib/streamlit/config.py` (absent from 1.54.0 to 1.60.0);
+  launched from a throwaway `--target` install of each wheel, together with `toml` and
+  `blinker` (both releases import them; the demo lock does not carry them), ahead of the
+  demo lock's other packages and with `--global.developmentMode=false`, 1.61.0 refused
+  the rebinding handshake and 1.60.0 logged that `server.allowedHosts` "is
+  not a valid config option" and accepted it. So the `[demo]` floor in `pyproject.toml`
+  rises from 1.54.0 to 1.61.0; the demo lock already pins 1.66.1 and does not change.
+  `tests/test_streamlit_config_binds_loopback.py` pins the list, with weakened copies
+  (absent, empty, `"*"`, an extra name), and fails if the floor admits any release from
+  1.54.0 to 1.60.0. Streamlit reads `~/.streamlit/config.toml` and the working
+  directory's `.streamlit/config.toml` before the file beside the script, and they decide
+  every key that file leaves unset. Measured on loopback, launching
+  `streamlit run app/demo.py` from the root of a checkout of the previous tree: with a
+  working-directory file setting `server.enableCORS = false`, or a
+  `server.corsAllowedOrigins` entry or `browser.serverAddress` naming another site, or
+  with a `~/.streamlit/` file setting `server.enableCORS = false`, a handshake with a
+  `localhost` `Host` and that site's `Origin` got 101. So `app/.streamlit/config.toml`
+  also sets `server.enableCORS = true` (false admits a WebSocket from any origin),
+  `server.corsAllowedOrigins = []` (each entry's hostname is admitted) and
+  `browser.serverAddress = "127.0.0.1"` (once set, its hostname is admitted too), per
+  streamlit 1.66.1's `is_url_from_allowed_origins`; with them each of those four
+  handshakes got 403, a same-origin one still got 101, and the URL a bare launch prints
+  stayed the `127.0.0.1` one. It also sets `server.scriptHealthCheckEnabled = false`,
+  since true adds an HTTP route that runs the script, and
+  `global.developmentMode = false`: true does not change which origins may open the
+  WebSocket, but makes the HTTP routes that set a CORS header send
+  `Access-Control-Allow-Origin: *` and the WebSocket handler stop the runtime on a
+  `debug_shutdown_runtime` message. The test fails if any of those five moves, if any
+  other tracked file sits in a `.streamlit/` folder, or if a line that is not a comment,
+  in a tracked file other than `CHANGELOG.md`, `SECURITY.md` and `docs/threat_model.md`,
+  names `server.address`, the Host list or one of the five, in any of the three spellings
+  above or as the bare dotted name, or names an env file (`env_file:`, `--env-file`). For
+  `server.address` alone it passes over five lines it lists, each matched whole in its own
+  file: `Dockerfile.demo`'s `--server.address=0.0.0.0` (the container listens on every
+  interface, and `docker-compose.yml` publishes the port on the host's `127.0.0.1` only),
+  the config's `browser.serverAddress` line, a sentence in `app/demo.py`'s docstring that
+  names the override, and two lines of `tests/test_check_dismissal_justifications.py` that
+  read `http.server`'s `server_address`. It reads every tracked file, so a compose override
+  file, a `compose.yaml`, a script the image's CMD calls or a Makefile target is covered,
+  and a second test runs the same scan over a throwaway repository with planted files; a
+  flag assembled from pieces at run time is not covered. In the image,
+  `browser.serverAddress` makes streamlit print that one URL in place of its `Local URL`
+  and `Network URL` lines, and its `External URL` line when it finds one (read from
+  streamlit's `_print_url`; no image was built).
+  `docs/threat_model.md` gains a dated paragraph and a T8 row, its T7 row adds the Host
+  list and those five to the values it names beside the address and says the test fails
+  if the address or any of those values moves, and its section 3 names a web page the
+  local user's browser loads as untrusted.
+  `SECURITY.md`'s websockets risk acceptance (GHSA-6m5v-9gmr-5665) gains a dated note: the
+  advisory's frame pattern is not reachable from a page, by inference from the browser's
+  WebSocket API and not measured, and the acceptance, its expiry and its re-review
+  triggers do not change. A second dated note in its Scope records that `main` has pinned
+  websockets 17.4 since #848, so the entry's 16.1.1 readings are as of 2026-11-28 and what
+  it still accepts is the sans-I/O path 17.4 does not bound. The FastAPI service is not
+  changed here.
+- **The scoring API's allele check admits ASCII digits only.** `api/main.py` validated the
+  `/score` allele against `^HLA-[AB]\*\d{2}:\d{2}$`, and pydantic's pattern check and
+  Python's `re` both read `\d` as any Unicode decimal digit. Measured from the previous tree
+  under Python 3.11.15 with pydantic 2.13.4, and under Python 3.13.15 with the versions
+  `requirements.txt` pins (fastapi 0.163.2, pydantic 2.14.4, mhcflurry 2.2.1): an allele
+  written with Arabic-Indic, extended Arabic-Indic, Devanagari, fullwidth or mathematical
+  bold digits, all of them or one among ASCII digits, passed validation, `POST /score`
+  answered 200 and the response echoed the string as sent. Nothing on the way converted it
+  to ASCII: mhcgnomes and mhcflurry kept its digits, and mhcflurry's presentation predictor
+  raised for it, so `binding_score` came back null, as it does for an ASCII allele the
+  predictor has no sequence for. The pattern now reads `[0-9]` where it read `\d`, so such
+  an allele is answered 422 before anything is scored; canonical alleles such as
+  `HLA-A*02:01` still pass. `tests/test_api_allele_ascii_digits.py` checks digits from those
+  five blocks, as every digit, one digit of the first pair or one of the second, against
+  pydantic, against `re.fullmatch` and through the app, and pins the pattern string:
+  putting `\d` back fails 61 of its 114 tests, putting it back in the second pair alone
+  fails 21, and adding U+0660 to U+0669 to the class fails 13. The change also shortens
+  the longest two-field body in the request-body cap entry above from 253 bytes to 229:
+  the old figure counted each allele digit as a twelve-byte surrogate-pair escape of a
+  digit outside the BMP, which only `\d` admitted, where an ASCII digit's escape is six
+  bytes. The cap is still more than 64 times the longest body, and
+  `tests/test_api_body_size_cap.py` now builds the 229-byte body, checks it validates, and
+  checks that the 253-byte one is refused.
 - **`SECURITY.md`'s anyio risk acceptance (GHSA-g36m-r6gw-cj73) records a weekly
   re-review, made on 2026-11-29 (UTC), one day after the first date the entry set.**
   anyio still has no release after 4.16.0, and none carries the fix; the advisory is
@@ -514,6 +858,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the override's return.
 
 ### Fixed
+- **`.dockerignore` now keeps `__pycache__` directories and `.pyc` files out of the build
+  context at any depth, not only at its root.** Docker matches each pattern from the root
+  of the context, and its `*` and `?` stop at a `/`, so the bare `__pycache__` and `*.pyc`
+  rules matched only top-level entries, while `**` matches any number of directories,
+  including none (Docker's build-context documentation, `.dockerignore` files). The two
+  rules now read `**/__pycache__` and `**/*.pyc`. With the `.dockerignore` matcher in
+  `tests/test_images_install_only_hashed_dependencies.py`, none of the 22 sources the
+  three Dockerfiles copy changes verdict, and a new test there refuses bytecode at the
+  root and under `api/`, `src/` and `functions/` while still admitting `src/__init__.py`;
+  it fails on the old rules.
 - **The Dependabot render-lockfile guard in `.github/workflows/dependency-lockfile-check.yml`
   now runs when the freshness check before it fails, which is the case Dependabot pull
   requests reach.** The `Block Dependabot from editing the hand-maintained render lockfile`
@@ -945,6 +1299,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   it, which is why the fallback was load-bearing.
 
 ### Changed
+- **The locks move packaging to 26.4: from 26.3 in `requirements.txt`,
+  `environments/requirements-api.txt` and `environments/requirements-demo.txt`, and from 26.2
+  in `environments/requirements-ci-build.txt`, `environments/requirements-pip-audit.txt` and
+  `environments/requirements-semgrep.txt`.** This is the bump of Dependabot's #855,
+  recompiled with `tools/update_dependencies.py --target packaging` in every managed spec,
+  because Dependabot's own `requirements.txt` pinned `cuda-toolkit` with extras, which pip
+  refuses in a constraints file, and dropped the setuptools 84.2.1 pin that
+  `requirements.in` carries. packaging is a transitive pin in all six locks, so no `.in`
+  file changes, and each lock changes only in its packaging version and hashes.
+  `environments/requirements.lock` and `environments/requirements-ci.txt` stay at 25.0,
+  because snakemake-interface-common 1.23.0, pinned in both, declares `packaging<26.0`;
+  `environments/requirements-ci-pytest-cov.txt` and the hand-curated
+  `environments/requirements-ci-render.txt` pin 25.0 to match
+  `environments/requirements-ci.txt`. `docs/sbom.json` and `docs/DEPENDENCY_LICENSES.md`
+  report the production lock's packaging 25.0 and are unchanged.
+- **The locks move fastapi from 0.163.2 to 0.165.0, starlette from 1.3.1 to 1.10.0, pyyaml
+  to 6.0.4, threadpoolctl to 3.8.0, setuptools to 84.2.1, pytest to 9.2.0 and hypothesis to
+  6.170.17, and `SECURITY.md`'s anyio risk acceptance (GHSA-g36m-r6gw-cj73) records a
+  re-check for the new fastapi and starlette.** These are the bumps of Dependabot's
+  python-minor-patch group in #853, recompiled with `tools/update_dependencies.py` in every
+  spec that pins them, because Dependabot's own `requirements.txt` pinned `cuda-toolkit`
+  with extras, which pip refuses in a constraints file, and dropped setuptools.
+  `environments/requirements-ci-build.in` moves its setuptools with `requirements.in`'s, as
+  `tests/test_release_build_uses_hashed_backend.py` requires, while the setuptools floors in
+  `pyproject.toml` and `environments/requirements-lock.in` stay at 84.1.0, the
+  GHSA-xmj3-9gf7-h52w fix. `environments/requirements-semgrep.txt` keeps starlette 1.3.1,
+  which mcp and sse-starlette require in that tool lock. Both new releases admit anyio 4.14.2, which all five
+  locks that pin anyio still pin, and neither wheel names `open_process` or `run_process`, so
+  the acceptance, its triggers and its 2026-12-05 (UTC) re-review stand. `docs/sbom.json` and
+  `docs/DEPENDENCY_LICENSES.md` are regenerated for the new versions.
 - **`tools/check_hash_pins.py` now rejects options that change where packages come from,
   instead of skipping every option line.** `--extra-index-url`, `--trusted-host`,
   `--find-links` / `-f`, and `--index-url` / `-i` naming anything but PyPI's default index
