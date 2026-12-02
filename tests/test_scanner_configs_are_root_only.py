@@ -23,11 +23,12 @@ Each discovery rule here was read from the tool, at the version this repository 
   and the workflow may set no `defaults` or `env` - see `bandit_step_guards`, which
   also names what it does not read. No job but the one that runs bandit may carry the
   required check's name, and that one must - see `bandit_context_mismatches`.
-* pytest 9.1.1, and re-read at 9.2.0, which the locks now pin: the rules below hold
-  there too, except that 9.2.0 stops the run on a pytest.toml or .pytest.toml with
-  options outside any table and no [pytest] table. `locate_config` and
-  `load_config_dict_from_file` in
-  _pytest/config/findpaths.py: starting at each argument (tests/ for CI's
+* pytest 9.1.1, `locate_config` and `load_config_dict_from_file` in
+  _pytest/config/findpaths.py, re-read at 9.2.0, which the locks now pin, where
+  `locate_config` calls the per-name loaders in `CONFIG_LOADERS_BY_NAME` instead. The
+  rules that follow hold at both, except that 9.2.0 stops the run when a pytest.toml or
+  .pytest.toml it reaches has no [pytest] table and a top-level key that is not a table,
+  such as an option outside any table. Starting at each argument (tests/ for CI's
   `python -m pytest tests/`) and moving up through its parents, the first directory
   holding a file from PYTEST_CONFIG_NAMES that counts wins, and the names are tried in
   that order. pytest.toml, .pytest.toml, pytest.ini and .pytest.ini always count, even
@@ -38,10 +39,11 @@ Each discovery rule here was read from the tool, at the version this repository 
   collects, and a hook in any of them sees every collected item. pytest takes those
   hooks from the module's ATTRIBUTES, not from its `def` statements: `parse_hookimpl_opts`
   in _pytest/config/__init__.py registers any attribute named `pytest_*` that is a
-  routine, so a lambda or an imported name installs one. `locate_config`'s caller also
-  reads `collect_ignore` and `collect_ignore_glob` out of the same namespace
-  (_pytest/main.py), and either drops files from collection outright. So one line in an
-  allowlisted conftest.py can remove this module - see `conftest_hooks`.
+  routine, so a lambda or an imported name installs one. `pytest_ignore_collect` in
+  _pytest/main.py also reads `collect_ignore` and `collect_ignore_glob` out of the
+  same namespace, through `Config._getconftest_pathlist`, and either drops files
+  from collection outright. So one line in an allowlisted conftest.py can remove
+  this module - see `conftest_hooks`.
 * ruff, "Config file discovery" in docs/configuration.md, the same text at 0.16.1 and
   at 0.17.1 (CI's pin): every file uses its closest pyproject.toml, ruff.toml or
   .ruff.toml, settings are not merged across files, .ruff.toml outranks ruff.toml,
@@ -73,9 +75,9 @@ and it disagreed with 3.11 on none, on each of the three interpreters. On 3.11 i
 corpus is unmeasured.
 
 That corpus was not wide enough. A 2026-11-30 differential run of 1,100 further
-sources - every `{expression}` in the table below crossed with the four quote styles,
-plus adjacency and conversion variants built on purpose - found FOUR distinct forms
-the pass then used accepted while 3.11.15 refuses them, and they are now in
+sources - every `{expression}` in a table not carried here, crossed with the four quote
+styles, plus adjacency and conversion variants built on purpose - found FOUR distinct
+forms the pass then used accepted while 3.11.15 refuses them, and they are now in
 PEP701_SOURCES: `f'''{'a'''}'''` and its double-quoted twin, where two adjacent string
 tokens merge into the closing quote and each token is clean read alone, and `f"{x!r }"`
 and a conversion with the `}` on the next line. All four parse under
