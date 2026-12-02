@@ -17,6 +17,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **The upstream advisory watch now reports doubtful pins it counted as FIXED, and lock
+  lines it skipped.** Where this differs from the entry below that adds the watch, this one
+  is current. A pin outside a range that no version satisfies (`>= 2.0, < 1.0`,
+  `= 1.0, = 2.0`) is UNPARSABLE. A pin that would have read FIXED is now UNDETERMINED when
+  it is above a range's upper bound and the entry has a patched-versions text that does not
+  resolve it (`< 3.0` patched `3.2` no longer clears 3.1); when it is outside a range whose
+  `= X` clause stands beside others, unless it is above X and the patched versions resolve
+  it; when it is outside a range while a patched version at or below the lower bound, even
+  one written inside a clause the watch cannot otherwise read (`1.26.19 (backport)`,
+  `urllib3-1.26.19`), is above it; or when it has a non-zero epoch. Such a version counts
+  on any release line, since it shows the range is incomplete below its lower bound, so
+  against `>= 2.0.0, < 2.2.2` patched `2.2.2, 1.26.19` the pin 1.25.11 is UNDETERMINED too.
+  That does not apply where the readable patched versions at or below the lower bound
+  resolve the pin on its own release line, read as the entry below reads a list of several:
+  against `>= 1.8.0, < 1.8.2` patched `1.8.2, 1.7.4, 1.6.2` the pin 1.6.3 is FIXED, since
+  1.6.2 is the fix on its line, while 1.6.1, below it, is UNDETERMINED. A list holding a
+  clause the watch cannot otherwise read has no such exception, whether a version is
+  written inside that clause or not, since such a clause may be the fix on the pin's line:
+  with `1.6.9 (backport)` or `see notes` added to that list the pin 1.6.3 is UNDETERMINED,
+  as it is against `1.8.2, 1.7.4 (backport), 1.6.2 (backport)`. A patched version
+  at or below a range's lower bound no longer resolves a pin, so against patched `1.9` the
+  pin 2.5 is now IN_RANGE for `>= 2.0` and UNDETERMINED for `= 2.0`. Beside an IN_RANGE row,
+  another entry's unread or unresolved row for the same advisory and pin is now reported
+  too, so accepting the advisory cannot hide it; the two patched-version doubts about a
+  pin outside an entry's range are not, since the IN_RANGE entry answers them. Locks are
+  now read the way pip joins their lines, so indented or spaced pins and a second version
+  of a package under another marker are checked, and a line that can install something
+  other than one exact PEP 440 version of a named package (`===1.0.tar.gz` is a local file
+  to pip) is printed as UNREAD and makes the run exit 2. On a live run over the 16 locks
+  on 2026-11-29, four rows moved from FIXED to UNDETERMINED (one aiohttp, two GitPython
+  and one pillow advisory, whose patched-versions texts are `4.14.2` against `<= 3.14.1`,
+  `<= 3.1.57` twice and `Pillow 12.1.1`), the other 414 rows were unchanged, no line was
+  UNREAD and the exit code stayed 1. All four pins are above the first patched version
+  GitHub's global advisory database gave that day (aiohttp 3.14.2, GitPython 3.1.57 for
+  both advisories, pillow 12.1.1); the repository advisories' patched text is malformed or
+  names another release. An acceptance cannot clear an UNDETERMINED row, so these four
+  recur until upstream corrects that text.
 - **Pull-request diffs now show the JSON files that hold the reference a gate checks
   other files against, which `.gitattributes` had collapsed along with every other JSON
   file.** Its `*.json linguist-generated=true` marks every JSON file generated, and GitHub
