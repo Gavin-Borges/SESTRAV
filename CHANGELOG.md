@@ -17,6 +17,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **`SECURITY.md`'s Risk-Acceptance Register records two time-boxed justifications for
+  Medium findings from the 2026-11-04 internal audit, and a decision not to renew the
+  websockets acceptance.** The required Bandit check reads a `.bandit` file from a pull
+  request's own tree, and the register records that gap until the `Run Bandit` step passes
+  `--ini /dev/null` or until 2026-12-18 (UTC). GitHub Actions pinned by commit SHA raise no
+  Dependabot alert, and the register records that detection gap until a scheduled check
+  runs on `main` or until 2026-12-18 (UTC). The websockets GHSA-6m5v-9gmr-5665 acceptance
+  is not renewed: it ends at 2026-12-13T13:42:23Z, when it is to be marked resolved by
+  version, with the uvicorn websockets-sansio path named as an exposure it does not
+  accept. No workflow, test or dependency changes.
 - **`scripts/run_prime_wrapper.py` now resolves the native PRIME binary only at the
   installer's own root, and no longer runs a PRIME it finds beside itself or on PATH.**
   The wrapper previously searched the current directory, `./`, `../PRIME2.1/` and

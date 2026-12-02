@@ -752,6 +752,21 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     `environments/requirements-demo.txt` comes to pin websockets, if GitHub's advisory
     database or OSV imports the advisory, if Dependabot or pip-audit reports it, or if the
     advisory's affected or patched versions change.
+  - **Decision on renewal, 2026-12-02 (UTC): not renewed.** The acceptance runs to
+    2026-12-13T13:42:23Z as set above and is not renewed or extended. From that time the
+    advisory is resolved by version, since websockets 17.4, outside its range, has been
+    pinned since #848, and the sans-I/O path described under Severity, which 17.4 does not
+    bound, is no longer risk-accepted here: it remains an exposure in uvicorn's
+    websockets-sansio protocol that this entry does not accept. At that time this entry is
+    to be marked RESOLVED in place, not deleted, as its expiry clause says. As of
+    2026-12-02 (UTC), read from GitHub, none of the triggers above had fired: the newest
+    websockets release is 17.4 (2026-10-30); the newest uvicorn release is 0.55.0
+    (2026-11-28), whose release notes do not mention fragment assembly, and the last change
+    to its websockets-sansio protocol file is dated 2026-10-25 (the code was not read); and
+    streamlit 1.68.0, its newest release, still selects websockets-sansio for uvicorn
+    0.44.0 and later. The advisory is still absent from GitHub's global advisory database
+    and unchanged in its own repository (published and updated 2026-10-30T13:42:23Z, range
+    `<17.4`, patched 17.4).
 
 - **Strict Warning Enforcement (`-W error` bypass) for PyTorch Ecosystem:**
   Risk-accepted. OpenSSF Silver requires strict compiler/linter warnings to be enabled and addressed.
@@ -831,3 +846,114 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     `tools/check_lockfile_advisories.py`, `tools/check_lockfile_freshness.py` and
     `tools/update_dependencies.py`. `scripts/check_doc_commit_refs.py` also names its
     basename.
+
+- **The required Bandit check reads a project `.bandit` file from the pull request's own
+  tree (a gate-integrity gap, not a vulnerability in a package):** Risk-accepted on
+  2026-12-02 (UTC) by maintainer decision, until the `Run Bandit` step of
+  `.github/workflows/security.yml` passes `--ini /dev/null`, or until 2026-12-18 (UTC),
+  whichever comes first. bandit 1.9.4, which that step installs from
+  `environments/requirements-security.txt`, searches every scan target for a file named
+  `.bandit` before it applies `-x`, and takes the options that file sets wherever the
+  command line leaves them at their defaults (read from that version's source, in the
+  wheel whose sha256 is the lock's second hash for it, on 2026-12-02; not run end to end
+  on Linux for this entry). The step passes no `--ini`, so a pull request that adds such a
+  file, at any depth and including under the excluded `tests/` tree, can narrow or switch
+  off the tests the job runs and leave `Bandit Security Scan`, one of the ruleset's
+  required status checks, green. Two such files make bandit exit 2, which fails the job.
+  - **Identifiers:** none. This is a gap in a CI gate rather than an advisory against a
+    package, so no advisory id applies. Found by an internal audit on 2026-11-04.
+  - **Scope:** the `bandit` job of `.github/workflows/security.yml` (check context
+    `Bandit Security Scan`). No `.bandit` file is tracked, so the check is not silenced
+    today; the exposure is a future pull request that adds one. Such a pull request also
+    fails the required `test (3.13)` check, unless the same pull request edits
+    `tests/test_scanner_configs_are_root_only.py` or stops it from running, for example
+    through pytest's configuration or the `test (3.13)` job's command.
+  - **Severity:** Medium (gate integrity). Nothing is exploitable in SESTRAV itself; the
+    risk is that a change carrying a real Bandit finding merges with a green required check.
+  - **Why the 30-day target is missed:** the fix is scheduled, not declined. Its workflow
+    half is a change under `.github/workflows/`, which the maintainer makes by hand, and it
+    must change, in the same commit, the Bandit command that
+    `tests/test_scanner_configs_are_root_only.py` pins and the cases in that test built
+    from it, or the required `test (3.13)` check fails.
+  - **Mitigation (partial):** `tests/test_scanner_configs_are_root_only.py`, which the
+    required `test (3.13)` check runs, fails if a file named `.bandit` is tracked at any
+    depth, or if the bandit command in `.github/workflows/security.yml` sets any option
+    differently from the one it pins. It reads tracked files and that command only: it
+    does not see a `.bandit` that an earlier step of the job writes during the run, and
+    the same pull request can edit the test or stop it from running. A reviewer would see
+    either change in another author's pull request; the maintainer's own pull requests
+    need no review. `CodeQL Static Analysis` is also required, at the status check and
+    through the ruleset's code-scanning rule, and a `.bandit` file does not configure it;
+    it runs its own queries rather than Bandit's tests, and how far the two overlap has not
+    been measured. Pull requests from authors other than the maintainer and Dependabot need
+    an approving review from an owner, member or collaborator before `Require human
+    review` passes, and a reviewer can see an added `.bandit` in the diff. Neither of those
+    two covers the maintainer's own pull requests: the overlap with CodeQL is unmeasured,
+    and no review is required for them, so they are CI-reviewed only (see the Triage
+    section above). The `Semgrep Custom Rules (blocking)` job and Ruff's `S` rules in the
+    `lint` job flag some of the same patterns, but neither is a required status check.
+  - **Fix:** add `--ini /dev/null` to the `Run Bandit` step, so no `.bandit` file can
+    supply bandit's options, and in the same commit update the quoted command in the
+    `Makefile` and the Bandit command `tests/test_scanner_configs_are_root_only.py` pins,
+    together with that test's cases that spell the old command out. Confirm on Linux that a
+    planted `.bandit` then no longer silences a planted finding.
+  - **Suppression:** none. Nothing is dismissed.
+  - **Expiry and re-review trigger:** this acceptance lapses when the step passes
+    `--ini /dev/null` on `main`, or on 2026-12-18 (UTC), whichever comes first, and does
+    not renew without a new dated maintainer decision. When it lapses, mark it resolved or
+    expired here rather than deleting it. Re-review at once if any `.bandit` file is
+    tracked, if the Bandit step's command or pinned version changes, if
+    `Bandit Security Scan` leaves the ruleset's required status checks, or if
+    `tests/test_scanner_configs_are_root_only.py` stops checking for a tracked `.bandit` or
+    stops running in the required `test (3.13)` check.
+
+- **No advisory signal for GitHub Actions pinned by commit SHA (a detection gap, not an
+  exposure):** Risk-accepted on 2026-12-02 (UTC) by maintainer decision, until a scheduled
+  job on `main` checks every pinned action against published advisories, or until
+  2026-12-18 (UTC), whichever comes first. Every `uses:` line in `.github/workflows/` pins
+  a full commit SHA, as GitHub's "Secure use reference" advises ("Pin actions to a
+  full-length commit SHA"), and the same page states that Dependabot "will not create
+  alerts for actions pinned to SHA values" (section "Monitoring the actions in your
+  workflows"; read from GitHub's documentation source on 2026-12-02). So an advisory
+  against an action this repository runs raises no alert here: as of 2026-12-02, none of
+  the 205 Dependabot alerts ever raised on this repository, in any state, is for the
+  `actions` ecosystem.
+  - **Identifiers:** none. This is a gap in the alerting surface rather than an advisory
+    against a package, so no advisory id applies. Found by an internal audit on
+    2026-11-04, about five days after GitHub's advisory database published an advisory
+    (first published in the action's own repository nine days before that) covering the
+    then-pinned release of a publishing action, with no alert raised for it. That advisory
+    is `GHSA-5xjx-3w67-w9x9` on `pypa/gh-action-pypi-publish`, affecting `<= 1.14.2`, fixed
+    in 1.14.3: the repository advisory is dated 2026-10-21 (UTC) and the database entry
+    2026-10-30 (UTC). The pin was 1.14.2 until Dependabot's version-update pull request
+    #829 moved it to 1.14.3, merged on 2026-11-07 (UTC).
+  - **Scope:** every action pinned in `.github/workflows/`: 79 `uses:` lines, all pinned to
+    a full commit SHA, over 17 distinct action and version pairs in 15 repositories. A
+    manual check on 2026-12-02 (UTC) of all 64 reviewed GitHub Advisory Database entries in
+    the `actions` ecosystem (newest published 2026-11-10) found none whose affected range
+    covers a pinned version: four of them name a repository this one pins, and each pinned
+    version, checked against its tag, is outside the range. That check does not see
+    advisories filed only in an action's own repository (the advisory above was in that
+    state for nine days), or against the npm, Go or container code an action bundles.
+  - **Severity:** Medium, and for DETECTION only. A pinned action runs with its job's
+    permissions; `id-token: write` is held only by the release and Scorecard workflows.
+  - **Why the 30-day target is missed:** the checker is not yet built, and running it on a
+    schedule is a change under `.github/workflows/`, which the maintainer makes by hand.
+  - **Mitigation (partial):** Dependabot version updates for the `github-actions`
+    ecosystem run weekly, with a seven-day cooldown, and propose newer releases of the
+    pinned actions in one grouped pull request. That picks up fixes shipped as new
+    releases, but it runs on a schedule, not on advisories, and the case above shows the
+    lag: that pin stayed in the affected range until #829 merged on 2026-11-07 (UTC).
+    Every workflow declares top-level `permissions`. The advisory check above was made by
+    hand and is repeated only when someone runs it; no schedule runs it.
+  - **Fix:** a checker that fetches advisories for the pinned actions, including ones filed
+    in their own repositories, evaluates each affected range locally against the pinned
+    version, and fails on a match, tested against a pin known to be affected; then a
+    scheduled workflow job that runs it.
+  - **Suppression:** none, and none is possible. No alert is generated to dismiss.
+  - **Expiry and re-review trigger:** this acceptance lapses when a scheduled job on
+    `main` runs that check, or on 2026-12-18 (UTC), whichever comes first, and does not
+    renew without a new dated maintainer decision. When it lapses, mark it resolved or
+    expired here rather than deleting it. Re-review at once if any action is pinned by tag
+    instead of SHA, if a new action gains `id-token: write` or write permissions, or if
+    GitHub starts alerting on SHA-pinned actions.
