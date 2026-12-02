@@ -69,9 +69,9 @@
 # NOT EXPLOITABLE AS USED - every advisory above except GHSA-5fhc-4v76-7q52,
 # which is shown unreachable for the blocking custom-rules scan only: for the
 # advisory `p/python` scan it is unmeasured, and 13.0 leaves one pattern shape
-# slow; the wcmatch bullet's GLOBSTAR paragraph below says both. Read in semgrep 1.179.0's
-# installed source; the lock is fixed because patched releases exist, not because
-# the scanner was exposed.
+# slow; the wcmatch bullet's GLOBSTAR paragraph below says both. Read in
+# semgrep 1.179.0's installed source; the lock is fixed because patched
+# releases exist, not because the scanner was exposed.
 #   - mcp: CI only runs `semgrep scan`, which never starts an MCP server, so the
 #     vulnerable transport never handles a request. It is IMPORTED on every run:
 #     importing semgrep.cli loads 47 mcp.server modules,
@@ -118,7 +118,7 @@
 #     13.0 does not cover one shape under semgrep's flags, which set DOTGLOB
 #     but not NODOTDIR: text that can match `.` or `..`, such as `.*`, between
 #     `**`. `**/.*/**/.*/**/.*/**/*.py` took 5.3 s on a 505-byte path
-#     under 13.0.
+#     made of `.a/` names under 13.0.
 #
 # Measured before adopting it, semgrep 1.179.0 under the previous lock (mcp
 # 1.29.0, opentelemetry 1.37.0 / 0.58b0) and this one (mcp 1.30.0,
@@ -149,8 +149,9 @@
 # blocking custom-rules argv exited 0 with 0 results, 7 rules over 244 files,
 # under wcmatch 11.2 and 13.0; each of the 6,860 `globmatch` calls that scan
 # made returned the same result under both; and
-# scripts/check_semgrep_rule_fixtures.py passed under both. Neither the
-# advisory `p/python` scan nor Linux was measured for it.
+# scripts/check_semgrep_rule_fixtures.py passed under both. The advisory
+# `p/python` argv, with --metrics=off added, gave the same SARIF rules (158)
+# and results (3, all suppressed) under both. Linux was not measured for it.
 #
 # CONSEQUENCES:
 #   - The lock no longer satisfies semgrep's own metadata (uv, given the lock

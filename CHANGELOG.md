@@ -22,7 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `**` separated by other text in time that grows as a high power of the path length
   (regular-expression denial of service); 13.0 is the fix. 13.0 still leaves text that can match
   `.` or `..`, such as `.*`, between `**` slow under semgrep's flags, which set DOTGLOB without
-  NODOTDIR; no custom rule has that shape. The maintainer published the advisory in the wcmatch
+  NODOTDIR; no custom rule has that shape, and the patterns of the registry `p/python` rules the
+  advisory scan fetches were not read. The maintainer published the advisory in the wcmatch
   repository on 2026-12-01 and GitHub's advisory database did not carry it on 2026-12-02, so
   Dependabot did not report it. semgrep 1.179.0, the pinned release, and 1.187.0 both declare
   `wcmatch~=8.3`, so the wcmatch line of `environments/semgrep-overrides.txt` becomes
