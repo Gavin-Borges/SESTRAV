@@ -223,8 +223,8 @@ Notes:
     requirements-pip-bootstrap.txt) are curated by hand
     with `pip download` + `pip hash` and are deliberately not managed here.
 
-The 'runtime' spec pins setuptools to 84.1.0 and the 'lock' spec floors it there:
-84.1.0 is the first release patched for GHSA-xmj3-9gf7-h52w. The earlier
+The 'runtime' spec pins setuptools to 84.2.1 and the 'lock' spec floors it at
+84.1.0, the first release patched for GHSA-xmj3-9gf7-h52w. The earlier
 security floor, 83.0.0 for GHSA-h35f-9h28-mq5c, used to collide with torch
 2.12.0's declared `setuptools<82` build-metadata cap, making both specs
 unsatisfiable for any resolver, so each compiled through a

@@ -21,6 +21,11 @@ Security
   /health reports the failure, until the server restarts, so restart it after installing
   MHCflurry or its model data by the verified route in README.md ("MHCflurry model data").
 - No shell=True, no eval()/exec(), no arbitrary code paths.
+- A request whose Host header is not on _ALLOWED_HOSTS gets 400 (DNS rebinding).
+- A request body over _MAX_REQUEST_BODY_BYTES gets 413 with Connection: close, so the
+  server closes the connection once the 413 is sent instead of reading on.
+- Any response the app's own middleware starts before the request body has been received
+  in full, the Host check's 400 included, carries Connection: close for the same reason.
 
 Performance
 -----------
@@ -33,6 +38,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from collections.abc import Awaitable, Callable, MutableMapping
 from contextlib import asynccontextmanager
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -40,6 +46,7 @@ from typing import Any
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Response, status
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger("sestrav-api")
@@ -113,7 +120,10 @@ except PackageNotFoundError:  # pragma: no cover - only when run from an uninsta
 # ---------------------------------------------------------------------------
 
 _IUPAC_PATTERN = r"^[ACDEFGHIKLMNPQRSTVWY]{8,11}$"
-_ALLELE_PATTERN = r"^HLA-[AB]\*\d{2}:\d{2}$"
+# [0-9], never \d: pydantic's pattern check and Python's re both read \d as any
+# Unicode decimal digit, so an allele spelled with Arabic-Indic or fullwidth
+# digits validated, reached MHCflurry unchanged and was echoed in the response.
+_ALLELE_PATTERN = r"^HLA-[AB]\*[0-9]{2}:[0-9]{2}$"
 
 
 class PeptideInput(BaseModel):
@@ -466,6 +476,172 @@ async def lifespan(app: FastAPI):
 
 
 # ---------------------------------------------------------------------------
+# Request body size cap
+# ---------------------------------------------------------------------------
+# Nothing else bounds a request body: uvicorn sets no body-size limit and
+# Starlette's Request.body() reads every chunk. Measured on fastapi 0.163.2,
+# starlette 1.3.1 and uvicorn 0.54.0, the versions locked before this cap, a
+# 64 MiB /score body with an oversized "sequence" was read in full, sent with or
+# without Content-Length, and answered 422 with that value echoed, 64.0 MiB
+# long. fastapi 0.165.0, locked since, has a max_body_size option that is off
+# unless set, and this app does not set it: on those pins, with this cap taken
+# out, a 4 MiB body was still read in full and echoed.
+#
+# PeptideInput bounds what the model reads, not the body: unknown keys are
+# ignored, whitespace is free and a key may repeat. The longest body carrying
+# only the two fields is 229 bytes, every character of both keys and values
+# written as a JSON escape; the README example is 47 bytes. 16 KiB is more
+# than 64 times those 229 bytes. No setting widens it.
+_MAX_REQUEST_BODY_BYTES = 16 * 1024
+
+# ASGI types as starlette.types spells them, written out because starlette is
+# not a declared dependency (see the TrustedHostMiddleware import above).
+_ASGIScope = MutableMapping[str, Any]
+_ASGIMessage = MutableMapping[str, Any]
+_ASGIReceive = Callable[[], Awaitable[_ASGIMessage]]
+_ASGISend = Callable[[_ASGIMessage], Awaitable[None]]
+_ASGIApp = Callable[[_ASGIScope, _ASGIReceive, _ASGISend], Awaitable[None]]
+
+
+async def _send_plain_text(send: _ASGISend, status_code: int, text: str) -> None:
+    """Sends a refusal that closes the connection.
+
+    Every caller answers before the request body has been read in full, or on its
+    final chunk. On a keep-alive connection uvicorn otherwise goes on reading and
+    discarding whatever body the client still sends, with no limit; given
+    Connection: close, it closes the connection once the response is sent. A
+    client still uploading may then see the connection reset instead of reading
+    the response. CloseOnUnreadBodyMiddleware would add the header to most of
+    these refusals anyway, but not to a 413 sent on the final chunk, which has by
+    then been received; the header is set here so every refusal carries it.
+    """
+    body = text.encode("ascii")
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status_code,
+            "headers": [
+                (b"content-type", b"text/plain; charset=utf-8"),
+                (b"content-length", str(len(body)).encode("ascii")),
+                (b"connection", b"close"),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})
+
+
+class BodySizeLimitMiddleware:
+    """Answers 413 to an HTTP request whose body is larger than max_body_bytes.
+
+    A Content-Length over the cap is refused before any body is read, and a
+    Content-Length that is repeated or not all digits gets 400. Otherwise the
+    body is read here, counted chunk by chunk, and 413 is sent as soon as the
+    count passes the cap, whatever Content-Length said or whether it was sent.
+    The app is called only with a complete body within the cap, replayed as
+    one message, so it has never started a response when a 413 is sent. Each
+    refusal closes the connection (see _send_plain_text).
+    """
+
+    def __init__(self, app: _ASGIApp, max_body_bytes: int) -> None:
+        self.app = app
+        self.max_body_bytes = max_body_bytes
+
+    async def __call__(self, scope: _ASGIScope, receive: _ASGIReceive, send: _ASGISend) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        declared = [value for name, value in scope["headers"] if name.lower() == b"content-length"]
+        if declared:
+            if len(declared) > 1 or not declared[0].isdigit():
+                await _send_plain_text(send, 400, "Invalid Content-Length header")
+                return
+            digits = declared[0].lstrip(b"0") or b"0"
+            if len(digits) > len(str(self.max_body_bytes)) or int(digits) > self.max_body_bytes:
+                await _send_plain_text(send, 413, self._too_large())
+                return
+
+        chunks: list[bytes] = []
+        received = 0
+        more_body = True
+        while more_body:
+            message = await receive()
+            if message["type"] != "http.request":
+                return  # http.disconnect: the client has gone, so nothing is sent.
+            chunk = message.get("body", b"")
+            received += len(chunk)
+            if received > self.max_body_bytes:
+                await _send_plain_text(send, 413, self._too_large())
+                return
+            chunks.append(chunk)
+            more_body = message.get("more_body", False)
+
+        replayed = False
+
+        async def replay() -> _ASGIMessage:
+            nonlocal replayed
+            if replayed:
+                return await receive()
+            replayed = True
+            return {"type": "http.request", "body": b"".join(chunks), "more_body": False}
+
+        await self.app(scope, replay, send)
+
+    def _too_large(self) -> str:
+        return f"Request body is larger than {self.max_body_bytes} bytes"
+
+
+def _says_close(headers: list[Any]) -> bool:
+    """True if a Connection header among `headers` already carries the close token."""
+    for name, value in headers:
+        if bytes(name).lower() == b"connection":
+            if b"close" in (token.strip().lower() for token in bytes(value).split(b",")):
+                return True
+    return False
+
+
+class CloseOnUnreadBodyMiddleware:
+    """Adds Connection: close to a response that starts before the request body has
+    been received in full.
+
+    On a keep-alive connection uvicorn goes on reading and discarding whatever body
+    the client still sends after such a response, with no limit; given Connection:
+    close, it closes the connection once the response is sent. "Received in full"
+    means the server has handed over the request's final http.request message
+    (more_body false), so a response sent before that closes even a request that
+    had no body. Nothing else changes: a response that starts after that message, a
+    start whose Connection header already says close, every message other than
+    http.response.start, and every scope other than http pass through as they are.
+    """
+
+    def __init__(self, app: _ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: _ASGIScope, receive: _ASGIReceive, send: _ASGISend) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        body_received = False
+
+        async def tracking_receive() -> _ASGIMessage:
+            nonlocal body_received
+            message = await receive()
+            if message["type"] == "http.request" and not message.get("more_body", False):
+                body_received = True
+            return message
+
+        async def closing_send(message: _ASGIMessage) -> None:
+            if message["type"] == "http.response.start" and not body_received:
+                headers = list(message.get("headers", []))
+                if not _says_close(headers):
+                    message = {**message, "headers": [*headers, (b"connection", b"close")]}
+            await send(message)
+
+        await self.app(scope, tracking_receive, closing_send)
+
+
+# ---------------------------------------------------------------------------
 # App
 # ---------------------------------------------------------------------------
 
@@ -479,6 +655,48 @@ app = FastAPI(
     ),
     lifespan=lifespan,
 )
+
+# Added before TrustedHostMiddleware on purpose: add_middleware puts each new
+# middleware outside those already added, so the Host check below runs first.
+# A foreign Host gets 400 before the app reads any of its body, whatever its
+# size, and only a loopback Host's body is counted here. That 400 is
+# Starlette's and sets no Connection header; CloseOnUnreadBodyMiddleware, added
+# last below, closes the connection after it.
+app.add_middleware(BodySizeLimitMiddleware, max_body_bytes=_MAX_REQUEST_BODY_BYTES)
+
+# Host header allow-list (DNS rebinding). Binding to 127.0.0.1 keeps other
+# machines out, not a web page the local user visits: a page on
+# attacker.example that re-resolves its own name to 127.0.0.1 would have its
+# requests to this port treated as same-origin by the browser, and could read
+# every route. That a browser completes such an attack was not measured; what
+# was measured is that, without this check, the server answered 200 to such a
+# Host. A rebound request still carries `Host: attacker.example`, so anything
+# but the names a local client uses gets 400 here.
+#
+# Starlette's TrustedHostMiddleware (which fastapi.middleware.trustedhost
+# re-exports) reads the Host, in starlette 1.10.0, the locked version, as a
+# name and an optional all-digit port, lowercases the name and compares it
+# exactly with each listed name. So any all-digit port passes and so does
+# "LOCALHOST", while "localhost:evil", an empty or missing Host and any other
+# malformed one get 400. An IPv6 literal keeps its brackets and could be listed
+# as "[::1]"; it is not, because the service listens on IPv4 only (see
+# __main__ below and docker-compose.yml's 127.0.0.1 port). Starlette 1.3.1,
+# locked before, cut the Host at its first ":" and matched case-sensitively,
+# so it took "localhost:evil", refused "LOCALHOST" and could not list "[::1]".
+#
+# Every Host this repository sends to a running API is listed: the Compose
+# healthcheck probes http://localhost:8000/ready and README.md documents
+# http://localhost:8000. Nothing calls the API by its Compose service name (the
+# demo makes no HTTP call), so a caller on sestrav_net using api:8000 gets 400:
+# add its name here in the change that adds the call.
+_ALLOWED_HOSTS = ("localhost", "127.0.0.1")
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(_ALLOWED_HOSTS))
+
+# Added last, so it is the outermost of the three and sees every response the
+# Host check and the cap send. Without it, after the Host check's 400 to a
+# foreign Host, uvicorn kept a keep-alive connection open and read and
+# discarded whatever body the client went on sending, without limit.
+app.add_middleware(CloseOnUnreadBodyMiddleware)
 
 
 @app.get("/health", tags=["Operations"])
