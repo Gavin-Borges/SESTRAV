@@ -23,7 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   request's own tree, and the register records that gap until the `Run Bandit` step passes
   `--ini /dev/null` or until 2026-12-18 (UTC). GitHub Actions pinned by commit SHA raise no
   Dependabot alert, and the register records that detection gap, and the critical advisory
-  on the publishing action found through it, until a scheduled check runs on `main` or until
+  on the publishing action that the gap left unalerted, until a scheduled check runs on
+  `main` or until
   2026-12-18 (UTC). The websockets GHSA-6m5v-9gmr-5665 acceptance is not renewed: it ends at
   2026-12-13T13:42:23Z, when it is to be marked resolved by version, with the uvicorn
   websockets-sansio path named as an exposure it does not accept. No workflow, test or

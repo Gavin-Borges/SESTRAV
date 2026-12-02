@@ -852,9 +852,9 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     basename.
 
 - **The required Bandit check reads a project `.bandit` file from the pull request's own
-  tree (a gate-integrity gap, not a vulnerability in a package):** Recorded on 2026-12-02
-  (UTC) at the maintainer's direction (the maintainer ruled the docs route that day), and
-  accepted by the maintainer's approval of the pull request that adds this entry, until the
+  tree (a gate-integrity gap, not a vulnerability in a package):** Written on 2026-12-02
+  (UTC) in a documentation pull request whose route the maintainer ruled that day; the
+  acceptance takes effect when the maintainer merges that pull request, and runs until the
   `Run Bandit` step of `.github/workflows/security.yml` passes `--ini /dev/null`, or until
   2026-12-18 (UTC), whichever comes first. bandit 1.9.4, which that step installs from
   `environments/requirements-security.txt`, searches every scan target for a file named
@@ -876,7 +876,8 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     through pytest's configuration or the `test (3.13)` job's command.
   - **Severity:** Medium (gate integrity). No package or shipped code is affected today; the
     risk is that a change carrying a real Bandit finding merges with a green required check.
-  - **Why the 30-day target (2026-12-04 (UTC), counted from the audit's date) is not met:**
+  - **Why the 30-day target (2026-12-04 (UTC), counted from the audit's date) will not be
+    met by the pull request that adds this entry:**
     the fix is planned, not declined, and is due by the expiry below. Its workflow half is a
     change under `.github/workflows/` that has not been made, and it must change, in the
     same commit, the Bandit command that `tests/test_scanner_configs_are_root_only.py` pins
@@ -916,9 +917,9 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     checking for a tracked `.bandit` or stops running in the required `test (3.13)` check.
 
 - **No advisory signal for GitHub Actions pinned by commit SHA (a detection gap in the
-  alerting surface, with one case already found):** Recorded on 2026-12-02 (UTC) at the
-  maintainer's direction (the maintainer ruled the docs route that day), and accepted by the
-  maintainer's approval of the pull request that adds this entry, until a scheduled job on
+  alerting surface, with one case already found):** Written on 2026-12-02 (UTC) in a
+  documentation pull request whose route the maintainer ruled that day; the acceptance takes
+  effect when the maintainer merges that pull request, and runs until a scheduled job on
   `main` checks every pinned action against published advisories, or until 2026-12-18 (UTC),
   whichever comes first. Every `uses:` line in `.github/workflows/` pins a full commit SHA,
   as GitHub's "Secure use reference" advises ("Pin actions to a full-length commit SHA"),
@@ -939,9 +940,10 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     (UTC). The pin was 1.14.2 until Dependabot's version-update pull request #829 moved it
     to 1.14.3, merged on 2026-11-07 (UTC). The release workflow's publish job runs that
     action with `id-token: write`, behind the repository variable `PYPI_PUBLISH` (its value
-    was not readable for this entry), so the pinned release was in the advisory's range,
-    with no alert, from 2026-10-21 until #829 merged; whether that was exploitable here was
-    not measured.
+    was not readable for this entry), so the pinned release was in the advisory's range (it
+    had been since early August 2026, when v1.14.2 was pinned), and from the advisory's
+    publication on 2026-10-21 until #829 merged no alert was raised for it; whether that was
+    exploitable here was not measured.
   - **Scope:** on `main` at 14869728, every action pinned in `.github/workflows/`: 79
     `uses:` lines, all pinned to a full commit SHA, over 17 distinct action and version
     pairs in 15 repositories. A manual check on 2026-12-02 (UTC) of all 64 reviewed GitHub
@@ -951,16 +953,24 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     check does not see advisories filed only in an action's own repository (the advisory
     above was in that state for nine days), or against the npm, Go or container code an
     action bundles.
-  - **Severity:** Medium, the grade the internal audits gave the gap. The one advisory found
-    through it, `GHSA-5xjx-3w67-w9x9`, is rated critical, and the pin sat in its range from
-    2026-10-21 to 2026-11-07; whether the release workflow published in that window was not
-    measured. A pinned action runs with its job's permissions, and some jobs hold write
+  - **Severity:** Medium, the grade the 2026-11-04 internal audit gave the gap. The one case
+    found so far, `GHSA-5xjx-3w67-w9x9`, is rated critical, and the pin was an affected
+    version throughout: v1.14.2 had been the pin on `main` since PR #196 merged on
+    2026-08-04, every earlier SHA pin (v1.14.1, v1.14.0 and v1.9.0) was also at or below
+    1.14.2, the advisory was public from 2026-10-21 (repository) and 2026-10-30 (database),
+    and the pin moved on 2026-11-07. Counted in whole days, UTC, the pin was v1.14.2 for 77
+    days before the repository advisory was published and for 17 days after it. Whether the
+    release workflow published at any time in that period was not measured. By the Severity
+    table above a critical finding carries a 48-hour target; this pin moved just under 8
+    days after the database entry, and the entry sets no clock origin for that comparison.
+    A pinned action runs with its job's permissions, and some jobs hold write
     scopes (as of 14869728; every workflow's top-level `permissions` is read-only):
     `id-token: write` in `release.yml` (two jobs) and `scorecard.yml`, `contents: write` and
     `attestations: write` in `release.yml`, `packages: write` in `docker.yml`, `issues:
     write` in `iedb_benchmark.yml`, and `security-events: write` in `scorecard.yml` and
     `security.yml`.
-  - **Why the 30-day target (2026-12-04 (UTC), counted from the audit's date) is not met:**
+  - **Why the 30-day target (2026-12-04 (UTC), counted from the audit's date) will not be
+    met by the pull request that adds this entry:**
     the checker is not yet built, and the scheduled job that would run it is a workflow
     change that has not been made.
   - **Mitigation (partial):** Dependabot version updates for the `github-actions` ecosystem
