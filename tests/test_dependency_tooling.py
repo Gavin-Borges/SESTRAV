@@ -151,7 +151,7 @@ OVERRIDDEN_SPECS = {"semgrep": "environments/semgrep-overrides.txt"}
 # mcp (CVE-2026-59951) and the five OpenTelemetry packages semgrep itself
 # declares (opentelemetry-api carries CVE-2026-114603; semgrep pins the other
 # four to the same release family, so they have to move with it), and wcmatch
-# (CVE-2026-132276; semgrep declares wcmatch~=8.3).
+# (CVE-2026-132276, then GHSA-5fhc-4v76-7q52; semgrep declares wcmatch~=8.3).
 SEMGREP_OVERRIDDEN_PACKAGES = {
     "mcp",
     "opentelemetry-api",
@@ -260,7 +260,10 @@ MCP_ADVISORY_FLOOR = "1.30.0"
 # (source: gh api advisories/GHSA-mf5v-w3w3-f6cg), so the floor is 1.45.2.
 OPENTELEMETRY_API_ADVISORY_FLOOR = "1.45.2"
 # CVE-2026-132276 / GHSA-53pm-wgxf-c6qf covers wcmatch <= 11.1 and is fixed in 11.2.
-WCMATCH_ADVISORY_FLOOR = "11.2"
+# GHSA-5fhc-4v76-7q52 (no CVE id; a wcmatch repository advisory that GitHub's
+# global advisory database returned 404 for on 2026-12-02) covers <= 12.0.4 and
+# is fixed in 13.0, so the floor is 13.0.
+WCMATCH_ADVISORY_FLOOR = "13.0"
 
 
 def _single_semgrep_lock_pin(package: str) -> str:
