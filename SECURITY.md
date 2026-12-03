@@ -876,8 +876,8 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     through pytest's configuration or the `test (3.13)` job's command.
   - **Severity:** Medium (gate integrity). No package or shipped code is affected today; the
     risk is that a change carrying a real Bandit finding merges with a green required check.
-  - **Why the 30-day target (2026-12-04 (UTC), counted from the audit's date) will not be
-    met by the pull request that adds this entry:**
+  - **Why the 30-day target (2026-12-04 (UTC), counted from the audit's date) will be
+    missed:**
     the fix is planned, not declined, and is due by the expiry below. Its workflow half is a
     change under `.github/workflows/` that has not been made, and it must change, in the
     same commit, the Bandit command that `tests/test_scanner_configs_are_root_only.py` pins
@@ -958,19 +958,21 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     version throughout: v1.14.2 had been the pin on `main` since PR #196 merged on
     2026-08-04, every earlier SHA pin (v1.14.1, v1.14.0 and v1.9.0) was also at or below
     1.14.2, the advisory was public from 2026-10-21 (repository) and 2026-10-30 (database),
-    and the pin moved on 2026-11-07. Counted in whole days, UTC, the pin was v1.14.2 for 77
-    days before the repository advisory was published and for 17 days after it. Whether the
+    and the pin moved on 2026-11-07. Counted from #196's merge (2026-08-04T22:46:04Z) to
+    #829's merge (2026-11-07T19:41:46Z), the pin was v1.14.2 for 77 days 18 hours before
+    the repository advisory was published and for 17 days 2 hours after it. Whether the
     release workflow published at any time in that period was not measured. By the Severity
     table above a critical finding carries a 48-hour target; this pin moved just under 8
-    days after the database entry, and the entry sets no clock origin for that comparison.
+    days after the database entry and 17 days after the repository advisory, and the entry
+    sets no clock origin for that comparison.
     A pinned action runs with its job's permissions, and some jobs hold write
     scopes (as of 14869728; every workflow's top-level `permissions` is read-only):
     `id-token: write` in `release.yml` (two jobs) and `scorecard.yml`, `contents: write` and
     `attestations: write` in `release.yml`, `packages: write` in `docker.yml`, `issues:
     write` in `iedb_benchmark.yml`, and `security-events: write` in `scorecard.yml` and
     `security.yml`.
-  - **Why the 30-day target (2026-12-04 (UTC), counted from the audit's date) will not be
-    met by the pull request that adds this entry:**
+  - **Why the 30-day target (2026-12-04 (UTC), counted from the audit's date) will be
+    missed:**
     the checker is not yet built, and the scheduled job that would run it is a workflow
     change that has not been made.
   - **Mitigation (partial):** Dependabot version updates for the `github-actions` ecosystem
