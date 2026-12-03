@@ -44,7 +44,7 @@ help:
 	@echo "  doc-line-citations  scripts/check_doc_line_citations.py(doc_line_citations.yml)"
 	@echo "  affiliation         scripts/check_affiliation_claims.py(affiliation_claims.yml)"
 	@echo "  secrets             scripts/check_secrets.py           (security.yml:secret-pattern-scan)"
-	@echo "  bandit              bandit -r . -ll -x ...             (security.yml:bandit, LOCAL-SAFE variant)"
+	@echo "  bandit              bandit -r . -ll --ini /dev/null -x ...  (security.yml:bandit, LOCAL-SAFE variant)"
 	@echo "  semgrep-custom      semgrep scan --config semgrep-rules/ --error  (security.yml:semgrep-custom, BLOCKING)"
 	@echo "  semgrep             semgrep scan --config p/python --config semgrep-rules/  (security.yml:semgrep, advisory)"
 	@echo "  dco                 verify Signed-off-by on this branch's commits (dco.yml)"

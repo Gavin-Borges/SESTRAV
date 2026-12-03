@@ -579,9 +579,9 @@ def bandit_step_failure_policy(workflow: str) -> list[tuple[str, object, object]
     non-zero (security.yml's advisory steps rely on exactly that), which passes a failed
     scan as `--exit-zero` would, without touching the command line. The job's own key is
     refused too. Compared as values, so an expression such as `${{ always() }}` differs,
-    while a value PyYAML loads as equal to false passes: `0` and `0.0`, and `no` or `off`
-    in lower, title or upper case, which it loads as False. How GitHub reads those was
-    not measured.
+    while a value PyYAML loads as equal to false passes, such as `0` and `0.0`, and `no`
+    or `off` in lower, title or upper case, which it loads as False. How GitHub reads
+    those was not measured.
     """
     return [
         (job_id, job.get("continue-on-error", False), step.get("continue-on-error", False))

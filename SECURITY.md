@@ -857,8 +857,8 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
   the `Run Bandit` step of `.github/workflows/security.yml` pass `--ini /dev/null`, which
   is the first of this acceptance's two lapse conditions; that pull request also marked
   this entry. The entry is kept as the record of the acceptance, as its own
-  expiry clause asks, and everything below the Resolution item describes the step as it
-  stood before that change. Written on 2026-12-02
+  expiry clause asks, and, apart from this preface and the Resolution item, it was
+  written before that change and is kept as written. Written on 2026-12-02
   (UTC) in a documentation pull request whose route the maintainer ruled that day; the
   acceptance takes effect when the maintainer merges that pull request, and runs until the
   `Run Bandit` step of `.github/workflows/security.yml` passes `--ini /dev/null`, or until
