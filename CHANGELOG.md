@@ -17,6 +17,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **The required Bandit check no longer takes options from a `.bandit` file in a pull
+  request's own tree.** The `Run Bandit` step of `.github/workflows/security.yml` now runs
+  `bandit -r . -ll --ini /dev/null -x ./tests/,./.ci_test_venv/,./.venv/,./build/`. With no
+  `--ini`, bandit 1.9.4 searches every scan target for a file named `.bandit`, without
+  applying `-x` to that search, and loads the one it finds, so a pull request could add
+  one, under the excluded `tests/` tree included, to narrow or switch off the tests the
+  job runs and leave `Bandit Security Scan` green. Given `--ini`, bandit skips that search
+  and reads only the file named; `/dev/null` holds no `[bandit]` section, so bandit logs
+  "Unable to parse config file" and loads no option from it. Measured with bandit 1.9.4
+  on Windows, where an empty file and Git Bash's `nul` stood in for `/dev/null`: a planted
+  `tests/.bandit` skipping B307 made a scan with one planted B307 finding exit 0 without
+  `--ini` and exit 1 with it; not run on Linux. The Bandit command that
+  `tests/test_scanner_configs_are_root_only.py` pins now carries `--ini /dev/null`, and
+  the test's cases built from it follow, with three new ones: an abbreviated `--in x.ini`
+  and the command as it stood before this change each differ from the pin in `--ini`
+  alone, and a later `--ini /dev/null` overriding an earlier `--ini x.ini` reads as the
+  pinned command. The `Makefile`'s `bandit` target passes the same flag and quotes the new
+  command. `SECURITY.md`'s Register entry on the required Bandit check is marked resolved,
+  and the CI gate map's `Bandit Security Scan` row records the gap as closed. No
+  dependency changes.
 - **`SECURITY.md`'s Risk-Acceptance Register records two time-boxed justifications for
   Medium findings from the 2026-11-04 internal audit, and a decision not to renew the
   websockets acceptance.** The required Bandit check reads a `.bandit` file from a pull

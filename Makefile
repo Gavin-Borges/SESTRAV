@@ -115,7 +115,7 @@ secrets:
 # --- security scanners --------------------------------------------------------
 
 # CI's literal command (security.yml:bandit:"Run Bandit") is:
-#   bandit -r . -ll -x ./tests/,./.ci_test_venv/,./.venv/,./build/
+#   bandit -r . -ll --ini /dev/null -x ./tests/,./.ci_test_venv/,./.venv/,./build/
 # That command is unusable on a dev checkout: `_local/` (gitignored, tens of
 # thousands of vendored .py files) and `.claude/worktrees/` (gitignored, full
 # duplicate checkouts) do not exist in a CI checkout, so CI never needs to
@@ -123,9 +123,11 @@ secrets:
 # HIGH/MEDIUM findings and a 20+ minute runtime (see CLAUDE.md). The two
 # extra excludes below are CLAUDE.md's own documented local-safe form; they
 # are no-ops in CI's own checkout, so this does not diverge from what CI
-# enforces on any path CI can see.
+# enforces on any path CI can see. `--ini /dev/null` is CI's own: without it,
+# bandit loads a `.bandit` file found anywhere under `.`, here including
+# `_local/` and `.claude/worktrees/`, since -x does not apply to that search.
 bandit:
-	bandit -r . -ll -x ./tests/,./.ci_test_venv/,./.venv/,./build/,./_local/,./.claude/
+	bandit -r . -ll --ini /dev/null -x ./tests/,./.ci_test_venv/,./.venv/,./build/,./_local/,./.claude/
 
 # Literal transcription of security.yml:semgrep-custom:"Run SESTRAV custom
 # rules" - the BLOCKING job (no continue-on-error). No network dependency
