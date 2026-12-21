@@ -17,6 +17,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **The required Bandit check no longer takes options from a `.bandit` file in a pull
+  request's own tree.** The `Run Bandit` step of `.github/workflows/security.yml` now runs
+  `bandit -r . -ll --ini /dev/null -x ./tests/,./.ci_test_venv/,./.venv/,./build/`. With no
+  `--ini`, bandit 1.9.4 searches every scan target for a file named `.bandit`, without
+  applying `-x` to that search, and loads the one it finds, so a pull request could add
+  one, under the excluded `tests/` tree included, to narrow or switch off the tests the
+  job runs and leave `Bandit Security Scan` green. Given `--ini`, bandit skips that search
+  and reads only the file named; `/dev/null` holds no `[bandit]` section, so bandit logs
+  "Unable to parse config file" and loads no option from it. Measured with bandit 1.9.4
+  on Windows, where an empty file and Git Bash's `nul` stood in for `/dev/null`: a planted
+  `tests/.bandit` skipping B307 made a scan with one planted B307 finding exit 0 without
+  `--ini` and exit 1 with it; not run on Linux. The Bandit command that
+  `tests/test_scanner_configs_are_root_only.py` pins now carries `--ini /dev/null`, and
+  the test's cases built from it follow, with three new ones: an abbreviated `--in x.ini`
+  and the command as it stood before this change each differ from the pin in `--ini`
+  alone, and a later `--ini /dev/null` overriding an earlier `--ini x.ini` reads as the
+  pinned command. The `Makefile`'s `bandit` target passes the same flag and quotes the new
+  command. `SECURITY.md`'s Register entry on the required Bandit check is marked resolved,
+  and the CI gate map's `Bandit Security Scan` row records the gap as closed. No
+  dependency changes.
 - **The semgrep tool lock moves wcmatch from 11.2 to 13.0, closing GHSA-5fhc-4v76-7q52
   (medium, no CVE id).** With GLOBSTAR, wcmatch <= 12.0.4 matches a pattern with three or more
   `**` separated by other text in time that grows as a high power of the path length
@@ -34,15 +54,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   that lock stay `--no-deps`.
 - **`SECURITY.md`'s Risk-Acceptance Register records two time-boxed justifications for
   Medium findings from the 2026-11-04 internal audit, and a decision not to renew the
-  websockets acceptance.** The required Bandit check reads a `.bandit` file from a pull
-  request's own tree, and the register records that gap until the `Run Bandit` step passes
-  `--ini /dev/null` or until 2026-12-18 (UTC). GitHub Actions pinned by commit SHA raise no
-  Dependabot alert, and the register records that detection gap, and the critical advisory
-  on the publishing action that the gap left unalerted, until a scheduled check runs on
-  `main` or until 2026-12-18 (UTC). The websockets GHSA-6m5v-9gmr-5665 acceptance is not
-  renewed: it ends at 2026-12-13T13:42:23Z, when it is to be marked resolved by version,
-  with the uvicorn websockets-sansio path named as an exposure it does not accept. No
-  workflow, test or dependency changes.
+  websockets acceptance.** The required Bandit check could read a `.bandit` file from a
+  pull request's own tree, and the register records that gap, accepted until the `Run
+  Bandit` step passes `--ini /dev/null` or until 2026-12-18 (UTC). GitHub Actions pinned
+  by commit SHA raise no Dependabot alert, and the register records that detection gap,
+  and the critical advisory on the publishing action that the gap left unalerted, until a
+  scheduled check runs on `main` or until 2026-12-18 (UTC). The websockets
+  GHSA-6m5v-9gmr-5665 acceptance is not renewed: it ends at 2026-12-13T13:42:23Z, when it
+  is to be marked resolved by version, with the uvicorn websockets-sansio path named as an
+  exposure it does not accept. No workflow, test or dependency changes.
 - **`scripts/run_prime_wrapper.py` now resolves the native PRIME binary only at the
   installer's own root, and no longer runs a PRIME it finds beside itself or on PATH.**
   The wrapper previously searched the current directory, `./`, `../PRIME2.1/` and
@@ -82,14 +102,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   behaviour of a real PRIME run is unmeasured and unchanged by this entry.
 - **A new test fails if a tracked file would reconfigure bandit, pytest or ruff from
   outside the repository root, or would put code where the blocking scanners do not
-  look.** bandit loads a `.bandit` it finds anywhere under its target, pytest takes its
-  configuration from the first of seven candidate files on the way up from `tests/` that
-  counts, and ruff lints each file with its closest config, so a pull request could
-  narrow the Bandit job, the required test job or the lint by adding a file, without
-  touching a workflow. `tests/test_scanner_configs_are_root_only.py` fails if a `.bandit`
-  is tracked at any depth; if any of pytest's candidates (`pytest.toml`, `.pytest.toml`,
-  `pytest.ini`, `.pytest.ini`, `pyproject.toml`, `tox.ini`, `setup.cfg`) is tracked
-  other than the root `pytest.ini` and a section-free root file, or a root
+  look.** bandit, given no `--ini`, loads a `.bandit` it finds anywhere under its target,
+  pytest takes its configuration from the first of seven candidate files on the way up
+  from `tests/` that counts, and ruff lints each file with its closest config, so a pull
+  request could narrow the Bandit job, the required test job or the lint by adding a
+  file, without touching a workflow. `tests/test_scanner_configs_are_root_only.py` fails
+  if a `.bandit` is tracked at any depth; if any of pytest's candidates (`pytest.toml`,
+  `.pytest.toml`, `pytest.ini`, `.pytest.ini`, `pyproject.toml`, `tox.ini`, `setup.cfg`)
+  is tracked other than the root `pytest.ini` and a section-free root file, or a root
   `pyproject.toml`, `tox.ini` or `setup.cfg` carries a pytest section; if a
   `conftest.py` is tracked off its two-entry allowlist, or an allowlisted one binds at
   module level a name pytest reads from it (any `pytest_*` name, which covers every hook
@@ -116,15 +136,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   any character but ASCII letters, digits and `._,/=:+@%-`, such as a quote or `$`, fails
   rather than being guessed at); if any other value bandit's parser reads from that line
   differs from the pinned command
-  `bandit -r . -ll -x ./tests/,./.ci_test_venv/,./.venv/,./build/` (its
+  `bandit -r . -ll --ini /dev/null -x ./tests/,./.ci_test_venv/,./.venv/,./build/` (its
   targets, `-r`, the `-l` and `-i` counts or any other option), so that adding
-  `--exit-zero`, `-s`, `-t`, `-c`, `--ini`, `-h` or `--version`, or changing a target or
-  a level, fails and names the option, while equivalent spellings such as `--recursive`
-  or `-l -l` pass, as does a bare `-o`, which parses as no `-o`; if the step that runs
-  bandit, or its job, sets `continue-on-error` to anything but false; or if that step's
-  `run:` is more than the bandit line, the step carries a key other than `name`, `run`
-  and `continue-on-error` (such as `if`, `working-directory`, `shell` or `env`), its job
-  a key other than `name`, `runs-on`, `timeout-minutes`, `steps`, `continue-on-error` and
+  `--exit-zero`, `-s`, `-t`, `-c`, `-h` or `--version`, dropping or changing `--ini`, or
+  changing a target or a level, fails and names the option, while equivalent spellings
+  such as `--recursive` or `-l -l` pass, as does a bare `-o`, which parses as no `-o`;
+  if the step that runs bandit, or its job, sets `continue-on-error` to a value PyYAML
+  does not load equal to false, so that an expression fails while values such as `0`,
+  `no` and `off` pass (how GitHub reads those was not measured); or if that step's `run:`
+  is more than the bandit line, the step carries a key other than `name`, `run` and
+  `continue-on-error` (such as `if`, `working-directory`, `shell` or `env`), its job a
+  key other than `name`, `runs-on`, `timeout-minutes`, `steps`, `continue-on-error` and
   `permissions` (such as `if`, `needs`, `defaults`, `env` or `container`), or the
   workflow sets `defaults` or `env`; if a job that runs bandit is not named exactly
   `Bandit Security Scan`, the context the required check matches, or another job in that

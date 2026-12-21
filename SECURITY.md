@@ -236,7 +236,7 @@ workflows has no row here.
 
 | Check context (workflow, job id) | What it checks | Tier |
 | -------------------------------- | -------------- | ---- |
-| `Bandit Security Scan` (`security.yml`, `bandit`) | Python SAST, `-ll`: MEDIUM+ severity | **Required** - that exact context is among ruleset 16846770's required status checks, so a MEDIUM+ finding fails the job AND holds the merge button. Corrected 2026-09-12: this row read "Advisory - ... is not a required status check, so it does not gate the merge button", which the ruleset refutes; the error understated enforcement. **Gap recorded 2026-12-02:** a `.bandit` file added by a pull request can narrow the tests this job runs; see the Register entry on the required Bandit check |
+| `Bandit Security Scan` (`security.yml`, `bandit`) | Python SAST, `-ll`: MEDIUM+ severity | **Required** - that exact context is among ruleset 16846770's required status checks, so a MEDIUM+ finding fails the job AND holds the merge button. Corrected 2026-09-12: this row read "Advisory - ... is not a required status check, so it does not gate the merge button", which the ruleset refutes; the error understated enforcement. **Gap recorded 2026-12-02, since closed:** a `.bandit` file added by a pull request could narrow the tests this job ran until the step began passing `--ini /dev/null`; see the Register entry on the required Bandit check, now marked resolved |
 | `Custom Secret Pattern Scan` (`security.yml`, `secret-pattern-scan`) | `scripts/check_secrets.py`, whose comments define the patterns exactly: an `=` or `:` assignment to a name carrying a credential-class keyword (`api_key`, `token`, `secret`, `password`, `passwd`, `pwd`, `credential` or `credentials`, `auth`, `private_key`) after any prefix and before only `_`- or `-`-separated suffixes, so `accessToken`, `dbpassword` and `AWS_SECRET_ACCESS_KEY` all qualify; the value must be quoted, except in `.yml`, `.yaml`, `.sh`, `.md`, `.txt`, `.cfg`, `.ini`, `.def`, `.qmd` and `Dockerfile*` files, dotenv files (`.env` and every `.env.<variant>`) and extensionless hooks under `scripts/hooks/`, where an unquoted value counts too, and in a file named `Makefile`, where an unquoted value counts only after one of Make's assignment operators (`=`, `:=`, `::=`, `?=`, `+=`, `!=`). **Corrected 2026-10-08:** this row said `.env`, `.cfg` and `.ini` sat in that bare-value list but were never opened, so tracked `pytest.ini` was not scanned. That stopped being true at `89112f3f`, which added all three to the separate suffix set that decides what is opened at all; `1c244738` then made every `.env.<variant>` name scannable, and `c59dab44` added `.def` and `.qmd` to the bare-value list. Measured 2026-10-08 by calling the script's own helpers: an unquoted high-entropy assignment in `.env`, `.env.production`, `app.cfg`, `setup.cfg` and `pytest.ini` is flagged by `scan_file` and reached by a tree walk, tracked `pytest.ini` is among the files a scan of this repository opens, and a `.toml` is opened but read for quoted values only. Beside that base pattern the script carries further shapes (type annotations, string prefixes, `os.getenv` defaults, Bearer headers, URL query strings and URL-embedded credentials among them), each described in its comments. A value one of those patterns captures is flagged when it has no whitespace, is longer than 8 characters and has Shannon entropy above 3.0; a known vendor token format (a PEM private-key header and GitHub, Slack and AWS key prefixes among them) is flagged on sight, whatever name it is assigned to. A file it cannot read, or a scan over fewer than 10 files, also fails | Advisory - no `continue-on-error`, so a finding fails the job red, but it is not a required status check. `scripts/hooks/pre-push` runs the same script locally. Added 2026-09-23: until then this job had no row in the map |
 | `CodeQL Static Analysis` (`security.yml`, `codeql`) | Deep SAST, `security-extended` query suite -> Security > Code scanning | **Required, twice** - the context is a required status check, and the ruleset's code-scanning rule names the `CodeQL` tool (`security_alerts_threshold: all`, `alerts_threshold: errors_and_warnings`) |
 | `Semgrep Custom Rules (blocking)` (`security.yml`, `semgrep-custom`, `semgrep-rules/`) | SESTRAV's own seven rules: the three ERROR rules in `sestrav-custom.yml` (unsafe `pickle.load`, raw `joblib.load` bypassing `load_verified_joblib`, `subprocess(..., shell=True)`) and the four recurring-defect rules in `sestrav-recurring.yml` | **Blocking at the job level** - no `continue-on-error`, so any finding fails the run. It does NOT hold the merge button: `Semgrep Custom Rules (blocking)` is not among the required status checks on `Protect Main Branch`, re-measured 2026-09-23 against the live ruleset, and promoting it is a separate repo-settings change. The paragraph below this table lists it among the advisory jobs that turn their own run red |
@@ -852,7 +852,13 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     basename.
 
 - **The required Bandit check reads a project `.bandit` file from the pull request's own
-  tree (a gate-integrity gap, not a vulnerability in a package):** Written on 2026-12-02
+  tree (a gate-integrity gap, not a vulnerability in a package):** **RESOLVED - no longer
+  risk-accepted.** The gap closed when the maintainer merged the pull request that made
+  the `Run Bandit` step of `.github/workflows/security.yml` pass `--ini /dev/null`, which
+  is the first of this acceptance's two lapse conditions; that pull request also marked
+  this entry. The entry is kept as the record of the acceptance, as its own
+  expiry clause asks, and, apart from this preface and the Resolution item, it was
+  written before that change and is kept as written. Written on 2026-12-02
   (UTC) in a documentation pull request whose route the maintainer ruled that day; the
   acceptance takes effect when the maintainer merges that pull request, and runs until the
   `Run Bandit` step of `.github/workflows/security.yml` passes `--ini /dev/null`, or until
@@ -868,6 +874,23 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
   green. Two such files make bandit exit 2, which fails the job.
   - **Identifiers:** none. This is a gap in a CI gate rather than an advisory against a
     package, so no advisory id applies. Found by an internal audit on 2026-11-04.
+  - **Resolution:** the `Run Bandit` step now runs `bandit -r . -ll --ini /dev/null -x
+    ./tests/,./.ci_test_venv/,./.venv/,./build/`. Given `--ini`, bandit 1.9.4 skips its
+    search of the scan targets for `.bandit` and reads only the file named; `/dev/null`
+    holds no `[bandit]` section, so bandit logs "Unable to parse config file" and loads no
+    option from it (read from that version's source on 2026-12-03, in an installed copy of
+    1.9.4). So no `.bandit` file under the scan target is read, including one under the
+    excluded `tests/` tree. The same pull request changed the Bandit command that
+    `tests/test_scanner_configs_are_root_only.py` pins to carry `--ini /dev/null`, so that
+    test fails if the step drops it or names another file, and added the same flag to the
+    `Makefile`'s `bandit` target. Measured on 2026-12-03 with bandit 1.9.4 on Windows, where
+    an empty file and Git Bash's `nul` stood in for `/dev/null`: a planted `tests/.bandit`
+    skipping B307 made a scan with one planted B307 finding exit 0 without `--ini` and exit
+    1 with it. The Linux confirmation the Fix item asks for was not run. The test's check
+    for a tracked `.bandit` stays as a second layer. This change does not close what the
+    Mitigation item says the test does not read, such as a different `bandit` that an
+    earlier step installs or what an earlier step writes to the job's environment, nor an
+    edit to the test itself.
   - **Scope:** the `bandit` job of `.github/workflows/security.yml` (check context `Bandit
     Security Scan`). No `.bandit` file is tracked, so the check is not silenced today; the
     exposure is a future pull request that adds one. Such a pull request also fails the

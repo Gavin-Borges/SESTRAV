@@ -5,14 +5,20 @@ Why this test exists
 bandit, pytest and ruff each discover configuration files by themselves, so a pull
 request can weaken a gate by ADDING a file, without touching a workflow. The
 2026-11-29 security audit reproduced each case below (G-01, G-04, G-20, G-11, G-02).
-The workflow-side fixes (`bandit --ini`, `pytest -c pytest.ini`) are separate work.
+The bandit step now passes `--ini /dev/null` (see PINNED_BANDIT_COMMAND); the pytest
+side (`pytest -c pytest.ini`) is separate work.
 Each discovery rule here was read from the tool, at the version this repository runs:
 
 * bandit 1.9.4, `_get_options_from_ini` in bandit/cli/main.py: with no `--ini`, it
   walks every target with os.walk for files named `.bandit` and loads the one it finds
   (two or more exit 2). The walk does not apply `-x`, so a `.bandit` under tests/
-  counts. CI's bandit step passes no `--ini`. bandit reads pyproject.toml only when
-  `-c` names it. Its exclusion is `-x`/`--exclude`, `action="store"`, on a parser that
+  counts. Given `--ini`, it skips the walk and reads the named file alone. CI's bandit
+  step names /dev/null, which holds no [bandit] section, so bandit takes no option from
+  any file. Measured 2026-12-03 with bandit 1.9.4 on Windows, an empty file standing in
+  for /dev/null: a planted tests/.bandit skipping B307 let the scan exit 0 without
+  `--ini` and not with it. The tracked-`.bandit` check below stays as a second layer.
+  bandit reads pyproject.toml only when `-c` names it. Its exclusion is
+  `-x`/`--exclude`, `action="store"`, on a parser that
   keeps argparse's default `allow_abbrev`, so `--excl`, `-x./src/` and `-llx` all set
   it and the last one given wins. The step's command line is therefore read back out
   of the workflow through a parser declaring bandit's options, and the value bandit
@@ -356,9 +362,11 @@ def stray_ruff_configs(paths: Iterable[str], contents: Mapping[str, str]) -> lis
 # The value of the -x argument of the bandit step in .github/workflows/security.yml.
 BANDIT_EXCLUDE_LIST = "./tests/,./.ci_test_venv/,./.venv/,./build/"
 BANDIT_EXCLUDE_ARG = f"-x {BANDIT_EXCLUDE_LIST}"
+# The step's `--ini`, which stops bandit loading a `.bandit` it finds under the target.
+BANDIT_INI_ARG = "--ini /dev/null"
 # That step's whole command line, which `bandit_command_differences` compares option by
-# option, -x included.
-PINNED_BANDIT_COMMAND = f"bandit -r . -ll {BANDIT_EXCLUDE_ARG}"
+# option, -x and --ini included. -x stays last, so a case can widen it by appending.
+PINNED_BANDIT_COMMAND = f"bandit -r . -ll {BANDIT_INI_ARG} {BANDIT_EXCLUDE_ARG}"
 # Its trees as path prefixes, less tests/, which is the suite itself.
 UNSCANNED_TREES = tuple(
     entry[2:] for entry in BANDIT_EXCLUDE_LIST.split(",") if entry != "./tests/"
@@ -570,7 +578,10 @@ def bandit_step_failure_policy(workflow: str) -> list[tuple[str, object, object]
     A step with `continue-on-error: true` does not fail its job when its command exits
     non-zero (security.yml's advisory steps rely on exactly that), which passes a failed
     scan as `--exit-zero` would, without touching the command line. The job's own key is
-    refused too. Compared as values, so an expression such as `${{ always() }}` differs.
+    refused too. Compared as values, so an expression such as `${{ always() }}` differs,
+    while a value PyYAML loads as equal to false passes, such as `0` and `0.0`, and `no`
+    or `off` in lower, title or upper case, which it loads as False. How GitHub reads
+    those was not measured.
     """
     return [
         (job_id, job.get("continue-on-error", False), step.get("continue-on-error", False))
@@ -596,10 +607,10 @@ WORKFLOW_STEP_KEYS = ("defaults", "env")
 
 
 def bandit_step_guards(workflow: str) -> list[dict[str, object]]:
-    """For each step whose `run:` holds a bandit command, every key of the step, its
-    job or the workflow outside the sets below, as {"step <key>" or "job <key>" or
-    "workflow <key>": value}, plus {"run": [its lines]} where the script is more than
-    one line.
+    """For each step whose `run:` holds a bandit command, every key of the step or its
+    job outside the sets below, and each key in WORKFLOW_STEP_KEYS that the workflow
+    sets, as {"step <key>" or "job <key>" or "workflow <key>": value}, plus
+    {"run": [its lines]} where the script is more than one line.
 
     An empty dict is a step that runs its one bandit line, at the root of the checkout,
     under the runner's default shell, with nothing the workflow file adds to its
@@ -626,7 +637,9 @@ def bandit_step_guards(workflow: str) -> list[dict[str, object]]:
     naming a file that defines a function `bandit`, 0.
 
     The job's `name`, which the required check matches, and the names of the
-    workflow's other jobs are read by `bandit_context_mismatches`. Not read: the
+    workflow's other jobs are read by `bandit_context_mismatches`. Every `run:` value in
+    the workflow, the other jobs' and the job's earlier steps' included, is read for the
+    word `bandit` (see `_bandit_command_lines`). Apart from that, not read: the
     workflow's triggers, `runs-on`, the other jobs' keys but `name`, and the job's
     earlier steps - what they install as `bandit`, and what they write to $GITHUB_ENV
     or $GITHUB_PATH.
@@ -1247,7 +1260,7 @@ def test_ruff_check_passes_the_root_pyproject_and_a_nested_one_without_ruff() ->
     assert stray_ruff_configs(list(contents), contents) == []
 
 
-BANDIT_STEP = f"        run: bandit -r . -ll {BANDIT_EXCLUDE_ARG}\n"
+BANDIT_STEP = f"        run: {PINNED_BANDIT_COMMAND}\n"
 
 
 def test_bandit_exclusion_check_reads_a_widened_list_as_different() -> None:
@@ -1354,12 +1367,30 @@ def test_bandit_exclusion_check_refuses_a_command_line_it_cannot_read(
         pytest.param(f"{PINNED_BANDIT_COMMAND} -s B602", "-s/--skip", id="skip"),
         pytest.param(f"{PINNED_BANDIT_COMMAND} -t B101", "-t/--tests", id="tests"),
         pytest.param(f"{PINNED_BANDIT_COMMAND} -c b.yaml", "-c/--configfile", id="configfile"),
+        # --ini is action="store": a later --ini replaces /dev/null.
         pytest.param(f"{PINNED_BANDIT_COMMAND} --ini x.ini", "--ini", id="ini"),
-        pytest.param(f"bandit -r . other -ll {BANDIT_EXCLUDE_ARG}", "targets", id="extra_target"),
-        pytest.param(f"bandit -r src -ll {BANDIT_EXCLUDE_ARG}", "targets", id="narrowed_target"),
-        pytest.param(f"bandit . -ll {BANDIT_EXCLUDE_ARG}", "-r/--recursive", id="dropped_r"),
-        pytest.param(f"bandit -r . -lll {BANDIT_EXCLUDE_ARG}", "-l/--level", id="extra_l"),
-        pytest.param(f"bandit -r . -l {BANDIT_EXCLUDE_ARG}", "-l/--level", id="dropped_l"),
+        pytest.param(f"{PINNED_BANDIT_COMMAND} --in x.ini", "--ini", id="ini_abbrev"),
+        # The step as it stood before --ini /dev/null: bandit loads a planted .bandit.
+        pytest.param(f"bandit -r . -ll {BANDIT_EXCLUDE_ARG}", "--ini", id="dropped_ini"),
+        pytest.param(
+            f"bandit -r . other -ll {BANDIT_INI_ARG} {BANDIT_EXCLUDE_ARG}",
+            "targets",
+            id="extra_target",
+        ),
+        pytest.param(
+            f"bandit -r src -ll {BANDIT_INI_ARG} {BANDIT_EXCLUDE_ARG}",
+            "targets",
+            id="narrowed_target",
+        ),
+        pytest.param(
+            f"bandit . -ll {BANDIT_INI_ARG} {BANDIT_EXCLUDE_ARG}", "-r/--recursive", id="dropped_r"
+        ),
+        pytest.param(
+            f"bandit -r . -lll {BANDIT_INI_ARG} {BANDIT_EXCLUDE_ARG}", "-l/--level", id="extra_l"
+        ),
+        pytest.param(
+            f"bandit -r . -l {BANDIT_INI_ARG} {BANDIT_EXCLUDE_ARG}", "-l/--level", id="dropped_l"
+        ),
         pytest.param(f"{PINNED_BANDIT_COMMAND} -i", "-i/--confidence", id="confidence"),
         pytest.param(f"{PINNED_BANDIT_COMMAND} -ii", "-i/--confidence", id="confidence_twice"),
         pytest.param(f"{PINNED_BANDIT_COMMAND} --version", "--version", id="version"),
@@ -1379,13 +1410,20 @@ def test_bandit_command_check_names_an_option_the_exclusion_check_misses(
     [
         pytest.param(PINNED_BANDIT_COMMAND, id="pinned"),
         pytest.param(
-            f"bandit --recursive . --level --level --exclude={BANDIT_EXCLUDE_LIST}",
+            f"bandit --recursive . --level --level --ini=/dev/null --exclude={BANDIT_EXCLUDE_LIST}",
             id="long_spellings",
         ),
-        pytest.param(f"bandit -r . -l -l {BANDIT_EXCLUDE_ARG}", id="split_level"),
-        pytest.param(f"bandit {BANDIT_EXCLUDE_ARG} -ll -r .", id="reordered"),
+        pytest.param(f"bandit -r . -l -l {BANDIT_INI_ARG} {BANDIT_EXCLUDE_ARG}", id="split_level"),
+        pytest.param(f"bandit {BANDIT_EXCLUDE_ARG} {BANDIT_INI_ARG} -ll -r .", id="reordered"),
         # -x is action="store": the last one given is the one bandit uses.
-        pytest.param(f"bandit -r . -ll -x ./src/ {BANDIT_EXCLUDE_ARG}", id="overridden_x"),
+        pytest.param(
+            f"bandit -r . -ll {BANDIT_INI_ARG} -x ./src/ {BANDIT_EXCLUDE_ARG}", id="overridden_x"
+        ),
+        # So is --ini.
+        pytest.param(
+            f"bandit -r . -ll --ini x.ini {BANDIT_INI_ARG} {BANDIT_EXCLUDE_ARG}",
+            id="overridden_ini",
+        ),
     ],
 )
 def test_bandit_command_check_reads_equivalent_spellings_as_the_pinned_command(

@@ -40,7 +40,12 @@ jobs:
         # Gate fails on MEDIUM+ severity findings (-ll); low-severity style findings
         # (e.g. subprocess use in dev scripts, asserts, try/except/pass) are reported
         # by CodeQL/Semgrep but do not block the release per OpenSSF guidance.
-        run: bandit -r . -ll -x ./tests/,./.ci_test_venv/,./.venv/,./build/
+        # --ini /dev/null: with no --ini, bandit loads a `.bandit` file it finds anywhere
+        # under its target, -x not applied to that search, so a pull request could add
+        # one and narrow this required scan. Given --ini, bandit 1.9.4 skips that search;
+        # /dev/null holds no [bandit] section, so bandit logs "Unable to parse config
+        # file" and takes no options from any file. That warning is expected.
+        run: bandit -r . -ll --ini /dev/null -x ./tests/,./.ci_test_venv/,./.venv/,./build/
 
   secret-pattern-scan:
     name: Custom Secret Pattern Scan
