@@ -1,10 +1,10 @@
 # Core data and ML
-biopython==1.88
+biopython==1.89
 joblib==1.6.0
 numpy==2.4.6
 openpyxl==3.1.5
 pandas==3.0.3
-pyyaml==6.0.4
+pyyaml==6.0.5
 scikit-learn==1.8.0
 scipy==1.17.1
 threadpoolctl==3.8.0
@@ -35,7 +35,7 @@ shap==0.51.0
 
 # Test tooling
 pytest==9.2.0
-hypothesis==6.170.17
+hypothesis==6.177.1
 pyahocorasick==2.3.1
 
 # PyTorch & GNN
@@ -47,8 +47,8 @@ torch==2.13.0
 torch-geometric==2.7.0
 
 # API scaffolding
-fastapi==0.165.0
-uvicorn==0.54.0
+fastapi==0.168.4
+uvicorn==0.58.0
 pydantic==2.14.4
 
 # No keras or protobuf pins. Until this change this file pinned keras==3.15.1
