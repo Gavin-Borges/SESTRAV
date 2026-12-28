@@ -17,6 +17,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **starlette moves to 1.11.2 in the five locks that pin it, closing four advisories that no
+  feed carried.** `requirements.txt`, `environments/requirements.lock`,
+  `environments/requirements-api.txt` and `environments/requirements-demo.txt` go from 1.10.0,
+  and `environments/requirements-semgrep.txt` from 1.3.1. The maintainer published all four in
+  the starlette repository on 2026-12-18 and 2026-12-19: GHSA-g2cf-gvmv-xqv6 / CVE-2026-155725
+  (high, fixed in 1.11.0), where a multipart request names any Python codec as its charset and
+  can hold the event loop; GHSA-r9ph-x68w-rx5r / CVE-2026-155940 (medium, 1.11.1), where a route
+  also matches its path with a trailing newline; GHSA-c375-xmjr-3hg8 / CVE-2026-156195 (medium,
+  1.11.2), slow matching of path segments that hold more than one parameter; and
+  GHSA-x93w-7jmp-whwp / CVE-2026-152758 (low, 1.11.2), NTFS alternate streams served by
+  `StaticFiles` on Windows. GitHub's advisory database returned 404 for each on 2026-12-22, so
+  Dependabot reported none. `api/` reaches the second only: `/health%0A` returned 200 on 1.10.0
+  and returns 404 on 1.11.2, and nothing in this repository restricts access by path in front of
+  the API. A multipart POST to `/score` was refused with 422 without the form parser running. For
+  the demo this was read from streamlit 1.66.1's source, not run: its upload route parses forms,
+  after an XSRF check and an active-session check, so the first is reachable there, and the
+  fourth only on a native Windows run that serves a file with an alternate stream.
+  `environments/requirements-lock.in` gains a `starlette>=1.11.2` floor, and
+  `tests/test_dependency_tooling.py` holds every hash-pinned lock that pins starlette to it.
+  Compiled with `tools/update_dependencies.py --target starlette`; no other pin moves.
+  `docs/sbom.json` and `docs/DEPENDENCY_LICENSES.md` are regenerated from the new lock.
 - **The required Bandit check no longer takes options from a `.bandit` file in a pull
   request's own tree.** The `Run Bandit` step of `.github/workflows/security.yml` now runs
   `bandit -r . -ll --ini /dev/null -x ./tests/,./.ci_test_venv/,./.venv/,./build/`. With no

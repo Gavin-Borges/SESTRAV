@@ -557,7 +557,7 @@
   {
     "License": "BSD-3-Clause",
     "Name": "starlette",
-    "Version": "1.10.0"
+    "Version": "1.11.2"
   },
   {
     "License": "BSD License",

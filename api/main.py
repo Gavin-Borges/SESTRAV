@@ -674,7 +674,7 @@ app.add_middleware(BodySizeLimitMiddleware, max_body_bytes=_MAX_REQUEST_BODY_BYT
 # but the names a local client uses gets 400 here.
 #
 # Starlette's TrustedHostMiddleware (which fastapi.middleware.trustedhost
-# re-exports) reads the Host, in starlette 1.10.0, the locked version, as a
+# re-exports) reads the Host, in starlette 1.11.2, the locked version, as a
 # name and an optional all-digit port, lowercases the name and compares it
 # exactly with each listed name. So any all-digit port passes and so does
 # "LOCALHOST", while "localhost:evil", an empty or missing Host and any other
