@@ -312,7 +312,7 @@
 | snakemake-interface-storage-plugins   | 4.4.1       | UNKNOWN                                                                                             |
 | sortedcontainers                      | 2.4.0       | Apache Software License                                                                             |
 | sqlmodel                              | 0.0.37      | MIT                                                                                                 |
-| starlette                             | 1.10.0      | BSD-3-Clause                                                                                        |
+| starlette                             | 1.11.2      | BSD-3-Clause                                                                                        |
 | sympy                                 | 1.14.0      | BSD License                                                                                         |
 | tabulate                              | 0.10.0      | MIT                                                                                                 |
 | tenacity                              | 9.1.4       | Apache Software License                                                                             |

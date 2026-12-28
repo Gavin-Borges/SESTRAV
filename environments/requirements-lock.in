@@ -78,3 +78,11 @@ filelock>=4.3.0
 # 4.14.8. None of the 16 is in GitHub's reviewed advisory database (each
 # returned 404 there on 2026-11-22). Pulled in by jupyter-core and snakemake.
 platformdirs>=4.14.8
+# starlette: GHSA-g2cf-gvmv-xqv6 / CVE-2026-155725 (high; a multipart request may
+# name any Python codec as its charset, so one request can block the event loop)
+# lists 1.11.0 as the fix; GHSA-r9ph-x68w-rx5r / CVE-2026-155940 (medium; a route
+# matches a path with a trailing newline) lists 1.11.1; GHSA-c375-xmjr-3hg8 /
+# CVE-2026-156195 (medium) and GHSA-x93w-7jmp-whwp / CVE-2026-152758 (low) list
+# 1.11.2. None of the four is in GitHub's reviewed advisory database (each
+# returned 404 there on 2026-12-22). Pulled in by fastapi.
+starlette>=1.11.2

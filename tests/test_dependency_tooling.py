@@ -344,6 +344,13 @@ CONFIGARGPARSE_ADVISORY_FLOOR = "1.7.6"
 # GHSA-3r8g-cqwr-jr29 / CVE-2026-133424 covers pydantic >=2.0,<2.14.2
 # (pydantic/pydantic); both are fixed in 2.14.2.
 PYDANTIC_ADVISORY_FLOOR = "2.14.2"
+# Added 2026-12-22, when each of these four was likewise in no feed.
+# GHSA-g2cf-gvmv-xqv6 / CVE-2026-155725 covers starlette >=0.12.5,<1.11.0,
+# GHSA-r9ph-x68w-rx5r / CVE-2026-155940 covers >=0.1.3,<1.11.1, and
+# GHSA-c375-xmjr-3hg8 / CVE-2026-156195 and GHSA-x93w-7jmp-whwp / CVE-2026-152758
+# cover >=0.8.5,<1.11.2 and >=0.1.8,<1.11.2 (Kludex/starlette). 1.11.2 is the
+# first release outside all four.
+STARLETTE_ADVISORY_FLOOR = "1.11.2"
 
 
 def _pins_below_floor(
@@ -384,6 +391,11 @@ def _pins_below_floor(
             "pydantic",
             PYDANTIC_ADVISORY_FLOOR,
             id="pydantic-GHSA-qpmf-fgh3-ff25-GHSA-3r8g-cqwr-jr29",
+        ),
+        pytest.param(
+            "starlette",
+            STARLETTE_ADVISORY_FLOOR,
+            id="starlette-GHSA-g2cf-gvmv-xqv6-r9ph-x68w-rx5r-c375-xmjr-3hg8-x93w-7jmp-whwp",
         ),
     ],
 )
