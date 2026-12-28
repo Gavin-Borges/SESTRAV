@@ -7,7 +7,7 @@
 | PuLP                                  | 3.3.2       | MIT                                                                                                 |
 | PyYAML                                | 6.0.4       | MIT License                                                                                         |
 | Pygments                              | 2.20.0      | BSD-2-Clause                                                                                        |
-| SQLAlchemy                            | 2.0.51      | MIT                                                                                                 |
+| SQLAlchemy                            | 2.0.59      | MIT                                                                                                 |
 | aiohappyeyeballs                      | 2.7.1       | Python Software Foundation License                                                                  |
 | aiohttp                               | 3.14.5      | Apache-2.0 AND MIT                                                                                  |
 | aiosignal                             | 1.4.0       | Apache Software License                                                                             |
@@ -325,7 +325,7 @@
 | triton                                | 3.7.1       | MIT License                                                                                         |
 | typing-inspection                     | 0.4.4       | MIT                                                                                                 |
 | typing_extensions                     | 4.16.0      | PSF-2.0                                                                                             |
-| urllib3                               | 2.8.0       | MIT                                                                                                 |
+| urllib3                               | 2.8.1       | MIT                                                                                                 |
 | uvicorn                               | 0.54.0      | BSD-3-Clause                                                                                        |
 | wrapt                                 | 2.3.0       | BSD-2-Clause                                                                                        |
 | xgboost                               | 3.2.0       | Apache Software License                                                                             |

@@ -96,8 +96,8 @@ class LockSpec:
     # An override makes the lock disagree with a package's own metadata, so a
     # resolving `pip install` of it fails and every install must pass --no-deps.
     # Only the semgrep spec sets one (mcp for CVE-2026-59951, opentelemetry-api
-    # for CVE-2026-114603, wcmatch for CVE-2026-132276 and
-    # GHSA-5fhc-4v76-7q52); the override file
+    # for CVE-2026-114603, wcmatch for CVE-2026-132276, GHSA-5fhc-4v76-7q52 and
+    # the three advisories 13.0.1 and 13.0.2 fix); the override file
     # records its exit conditions, and
     # tests/test_dependency_tooling.py fails if any other spec sets one.
     overrides: str | None = None
@@ -180,14 +180,24 @@ LOCK_SPECS: tuple[LockSpec, ...] = (
     # overrides: every semgrep release from 1.179.0 through 1.182.1 declares
     # mcp==1.29.0 exactly (CVE-2026-59951, fixed in 1.30.0) and
     # opentelemetry-api~=1.37.0 (CVE-2026-114603, fixed in 1.45.1), and semgrep
-    # 1.179.0 declares wcmatch~=8.3 (CVE-2026-132276, fixed in 11.2, and
-    # GHSA-5fhc-4v76-7q52, fixed in 13.0). See the EPILOG and
-    # environments/semgrep-overrides.txt for why and when to retire it.
+    # 1.179.0 declares wcmatch~=8.3 (CVE-2026-132276, fixed in 11.2,
+    # GHSA-5fhc-4v76-7q52, fixed in 13.0, and three more fixed by 13.0.2). See
+    # the EPILOG and environments/semgrep-overrides.txt for why and when to
+    # retire it.
+    #
+    # python_version "3.11.5", not "3.11": uv reads "3.11" as 3.11.0, and bracex
+    # 3.3 and later, which wcmatch 13.0.2 needs, declare
+    # `Requires-Python: >=3.11.5` (earlier 3.11 releases have broken possessive
+    # quantifiers, per the bracex 3.3 release notes). With "3.11" this spec is
+    # unsatisfiable, and while the override still admitted wcmatch 13.0,
+    # `--target bracex` exited 0 and moved nothing. The two CI jobs that install
+    # this lock ask setup-python for "3.11", which it resolves to the release on
+    # the runner image (3.11.18 in main's run of 2026-12-23).
     LockSpec(
         "semgrep",
         "environments/requirements-semgrep.in",
         "environments/requirements-semgrep.txt",
-        "3.11",
+        "3.11.5",
         False,
         overrides="environments/semgrep-overrides.txt",
     ),
@@ -252,7 +262,10 @@ wcmatch: semgrep 1.179.0 declares `wcmatch~=8.3`, and wcmatch 8.5.2 carries
 CVE-2026-132276 / GHSA-53pm-wgxf-c6qf, fixed in 11.2, which requires
 `bracex>=3.2`, so bracex moves with it. In 2026-12 it moved wcmatch to 13.0
 for GHSA-5fhc-4v76-7q52, which the wcmatch repository published and GitHub's
-advisory database did not carry on 2026-12-02. Every install of the
+advisory database did not carry on 2026-12-02, and then to 13.0.2 for three more
+that it did not carry on 2026-12-23. wcmatch 13.0.2 requires `bracex>=3.4`, which
+also fixes GHSA-pp9p-82pw-f8cj in bracex, and which needs Python 3.11.5 or newer,
+so that spec compiles for 3.11.5. Every install of the
 semgrep lock must pass --no-deps while it is in place, because the lock no
 longer satisfies semgrep's own metadata.
 """
