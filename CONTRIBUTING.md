@@ -164,8 +164,7 @@ build-metadata cap, which made `uv pip compile` return `ResolutionImpossible`
 unaided, so the runtime and production lockfiles compiled through an
 `overrides.txt` file that `tools/update_dependencies.py` passed automatically.
 torch 2.13.0 declares `setuptools>=77.0.3`, meeting that override's documented
-exit condition, so `overrides.txt` was deleted and the tool no longer passes
-`--overrides` for either of them. `tests/test_dependency_tooling.py` asserts both halves of the
+exit condition, so `overrides.txt` was deleted and the tool stopped passing it. `tests/test_dependency_tooling.py` asserts both halves of the
 retirement, so the workaround cannot quietly return and mask a real resolution
 conflict. The `semgrep` spec was a later, named exception: it compiled with
 `--overrides environments/semgrep-overrides.txt` to lift pyjwt past semgrep's own
@@ -175,10 +174,17 @@ was reinstated in 2026-10 for mcp and OpenTelemetry: every semgrep release from 
 through 1.182.1 declares `mcp==1.29.0` exactly, which carries CVE-2026-59951, and
 `opentelemetry-api~=1.37.0`, which carries CVE-2026-114603. It states one exit
 condition per package group, every install of the semgrep lock passes `--no-deps` while
-it stands, and the same test module fails if any other tier gains an override. A
+it stands, and the same test module fails if a tier it does not list gains an override. A
 Dependabot PR that touches `environments/requirements-semgrep.txt` recompiles it without
 the override file, so finalize it with `python tools/update_dependencies.py --ci-env
 semgrep` rather than merging it as compiled.
+
+The CI and production lockfiles carry a separate override,
+`environments/docutils-overrides.txt`: snakemake declares `docutils<0.23`, and 0.23.1
+fixes CVE-2026-144963 and CVE-2026-144966. Every install of either lock passes
+`--no-deps` while it stands. Finalize a Dependabot PR that touches
+`environments/requirements-ci.txt` with `python tools/update_dependencies.py --target
+PACKAGE`.
 
 ## Development Guidelines
 

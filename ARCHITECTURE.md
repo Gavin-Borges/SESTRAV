@@ -489,8 +489,12 @@ trained model binaries or runtime caches; training must run before production sc
   that override was retired too. It was reinstated in 2026-10 to lift mcp past semgrep's
   exact `mcp==1.29.0` (CVE-2026-59951) and opentelemetry-api past its `~=1.37.0`
   (CVE-2026-114603), with the four other OpenTelemetry packages semgrep names, so the
-  `semgrep` tier is again the one that compiles with an override, and both of its installs
+  `semgrep` tier compiles with an override again, and both of its installs
   must pass `--no-deps` (the file states one exit condition per package group).
+  Since 2026-12 the CI and production lockfiles compile with
+  `--overrides environments/docutils-overrides.txt`, because snakemake declares
+  `docutils<0.23` and 0.23.1 fixes CVE-2026-144963 and CVE-2026-144966; every install of
+  either must pass `--no-deps` too.
   Every install path **that resolves from a lockfile** is
   `--require-hashes` (corrected 2026-08-15: this read "every install path", which the
   `Dockerfile` falsifies - it runs a bare `pip install --user .` against default PyPI, with

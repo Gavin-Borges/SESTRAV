@@ -38,9 +38,10 @@ aiohttp>=3.14.5
 # cap, which made the spec unsatisfiable for any resolving installer
 # (ResolutionImpossible) and forced every recompile through a uv override file.
 # torch 2.13.0 raised that cap to `setuptools>=77.0.3`, so the documented exit
-# condition is met: overrides.txt has been retired and this spec now resolves
-# normally. The floor itself stays - it is the security constraint, not the
-# workaround.
+# condition is met and overrides.txt has been retired. This spec does compile with
+# another override since 2026-12, environments/docutils-overrides.txt, which has
+# nothing to do with setuptools. The floor itself stays - it is the security
+# constraint, not the workaround.
 # setuptools: GHSA-xmj3-9gf7-h52w (low; Windows path escape via
 # namespace_packages.txt in Wheel.install_as_egg), affected from 38.2.2, first
 # patched in 84.1.0. Floor raised from 84.0.0 to 84.1.0 on 2026-10-24.

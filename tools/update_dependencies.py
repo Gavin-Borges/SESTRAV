@@ -95,7 +95,9 @@ class LockSpec:
     # uv override file this spec needs to reach a patched release, or None.
     # An override makes the lock disagree with a package's own metadata, so a
     # resolving `pip install` of it fails and every install must pass --no-deps.
-    # Only the semgrep spec sets one (mcp for CVE-2026-59951, opentelemetry-api
+    # The ci and lock specs set one for docutils (CVE-2026-144963 and
+    # CVE-2026-144966), which snakemake caps below the fix. The semgrep spec
+    # sets another (mcp for CVE-2026-59951, opentelemetry-api
     # for CVE-2026-114603, wcmatch for CVE-2026-132276, GHSA-5fhc-4v76-7q52 and
     # the three advisories 13.0.1 and 13.0.2 fix); the override file
     # records its exit conditions, and
@@ -111,6 +113,7 @@ LOCK_SPECS: tuple[LockSpec, ...] = (
         "environments/requirements.lock",
         "3.11",
         True,
+        overrides="environments/docutils-overrides.txt",
     ),
     LockSpec(
         "api",
@@ -132,6 +135,7 @@ LOCK_SPECS: tuple[LockSpec, ...] = (
         "environments/requirements-ci.txt",
         "3.11",
         True,
+        overrides="environments/docutils-overrides.txt",
     ),
     # allow_unsafe: this lock carries the build backend (setuptools, wheel) that
     # release.yml's `python -m build --no-isolation` builds with.
@@ -241,8 +245,9 @@ security floor, 83.0.0 for GHSA-h35f-9h28-mq5c, used to collide with torch
 2.12.0's declared `setuptools<82` build-metadata cap, making both specs
 unsatisfiable for any resolver, so each compiled through a
 `--overrides overrides.txt` file. torch 2.13.0 raised the cap to
-`setuptools>=77.0.3`, so the override was retired and both specs now compile
-with no special handling.
+`setuptools>=77.0.3`, so that override was retired. The 'runtime' spec now
+compiles with no override, and the 'lock' spec with the docutils one described
+at the end.
 
 The 'semgrep' spec compiled with `--overrides environments/semgrep-overrides.txt`
 while semgrep declared `pyjwt[crypto]~=2.13.0`. semgrep 1.179.0 declares
@@ -268,6 +273,11 @@ also fixes GHSA-pp9p-82pw-f8cj in bracex, and which needs Python 3.11.5 or newer
 so that spec compiles for 3.11.5. Every install of the
 semgrep lock must pass --no-deps while it is in place, because the lock no
 longer satisfies semgrep's own metadata.
+
+The 'ci' and 'lock' specs compile with `--overrides
+environments/docutils-overrides.txt`: snakemake declares `docutils<0.23`, and
+0.23.1 is the fix for CVE-2026-144963 and CVE-2026-144966. Every install of
+either lock must pass --no-deps for the same reason.
 """
 
 
