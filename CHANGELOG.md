@@ -17,6 +17,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **`POST /score` answers a malformed value with 422 instead of 500.** A lone surrogate
+  escape, NaN or a deeply nested array in the body made FastAPI's default validation
+  handler raise while it echoed the value back, so the client got 500 and the log a
+  traceback. `api/main.py` now returns the same 422 body without each error's `input`, so
+  clients no longer see the rejected value. Measured over HTTP on Python 3.13 with the
+  locked fastapi 0.165.0, starlette 1.11.2 and uvicorn 0.54.0: each of the three went from
+  500 and 83 or more log lines to 422 and one.
+  `tests/test_api_validation_error_is_renderable.py` covers it.
+- **CodeQL analyses the workflow files.** The `CodeQL Static Analysis` job names `actions`
+  beside `python`, in the same job, so the required check keeps its name.
+  `tests/test_codeql_scans_the_workflows.py` pins both.
+- **The commit-citation check measures a pull request from its base branch (#880).** A
+  squash merge discards the pull request's own commits, so a document citing one passed
+  `Cited commits resolve` in the pull request and would have failed on `main` and on every
+  later pull request. `.github/workflows/doc_commit_refs.yml` now passes
+  `--reachable-from origin/<base>` on a pull request; a push to `main` still measures from
+  `HEAD`. Cite the pull request number instead.
+- **The build backend is pinned by a test (#880).** `tests/test_build_backend_is_pinned.py`
+  fails the required `test (3.13)` check when `pyproject.toml` names a backend other than
+  `setuptools.build_meta`, adds a `backend-path` or another build requirement, or when a
+  `setup.py` or `setup.cfg` appears. The release workflow runs that backend before any
+  approval.
 - **The CI render lock moves tornado from 6.6.1 to 6.6.2, and the semgrep tool lock moves
   python-dotenv from 1.2.2 to 1.2.5, closing four repository advisories that no scanner here
   reports.** tornado 6.6.2 lists fixes for GHSA-qg25-9j46-q7p4 / CVE-2026-156148 (the
