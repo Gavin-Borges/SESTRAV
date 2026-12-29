@@ -17,6 +17,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **Pillow 13.0.0's ImageMath divide-by-`-1` trap is risk-accepted in the four locks that pin
+  it, which turns the `pip-audit` job green.** GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 (medium,
+  CVSS 4.0 base 5.7, CWE-190), published 2026-12-22, is the only finding `pip-audit` reports on
+  `main`: `ImageMath`'s `DIV_I` and `MOD_I` macros guard against a zero divisor but not against
+  `INT32_MIN / -1`, which overflows and raises a hardware divide exception, and a mode-`I` image
+  carrying `INT32_MIN` comes from a crafted TIFF. OSV lists no patched release and names 13.0.0
+  as the last affected version, and 13.0.0 is still PyPI's newest, so there is no version to
+  move to. It is not reachable here: no tracked Python file imports PIL, and pillow is pinned
+  only because matplotlib requires it, in `requirements.txt`, `environments/requirements.lock`,
+  `environments/requirements-api.txt` and `environments/requirements-demo.txt` (the demo lock
+  also via streamlit). The eight tracked files that import matplotlib all set the `Agg` backend
+  and write figures SESTRAV has just rendered; none reads an image the pipeline did not write,
+  none evaluates an ImageMath expression, the Streamlit demo has no file or image input, and the
+  pipeline's only data inputs are FASTA, CSV and YAML. `SECURITY.md` gains a Risk-Acceptance
+  Register entry carrying the measurement and a re-review trigger, and
+  `environments/accepted_advisories.toml` gains four entries for (`CVE-2026-137940`, `pillow`),
+  one per lock, each pointing back to it; the entry with no `lock` field covers
+  `environments/requirements.lock`, which is the lock the fail-closed
+  `tools/check_lockfile_advisories.py` step judges. The acceptance lapses when Pillow publishes
+  a release the affected range excludes, or at 2027-01-21, the end of the 30-day Medium target
+  from publication, whichever comes first. No pin moves.
 - **starlette moves to 1.11.2 in the five locks that pin it, closing four advisories that no
   feed carried.** `requirements.txt`, `environments/requirements.lock`,
   `environments/requirements-api.txt` and `environments/requirements-demo.txt` go from 1.10.0,

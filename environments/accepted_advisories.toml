@@ -43,3 +43,35 @@
 # reason = "one line: why this is accepted, not just 'see register'"
 # register_entry = "SECURITY.md, Risk-Acceptance Register, '<exact entry title>'"
 # lock = "environments/requirements-ci.txt"   # omit for environments/requirements.lock
+
+# Pillow 13.0.0, GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940, accepted 2026-12-29 (UTC).
+# pip-audit's OSV feed reports this one under its CVE id, which is why that is the `id`
+# below. One entry per lock that pins pillow; the entry with no `lock` field covers
+# environments/requirements.lock, which is the lock the fail-closed gate judges.
+
+[[accepted]]
+id = "CVE-2026-137940"
+package = "pillow"
+reason = "ImageMath DIV_I/MOD_I trap on INT32_MIN / -1 (SIGFPE, CWE-190); no fix published, 13.0.0 is the last affected version and PyPI's newest. No tracked code imports PIL or evaluates an ImageMath expression; pillow is here only because matplotlib requires it."
+register_entry = "Pillow: ImageMath integer divide and modulo trap on INT32_MIN / -1"
+
+[[accepted]]
+id = "CVE-2026-137940"
+package = "pillow"
+reason = "Same finding and same assessment as the environments/requirements.lock entry above; this lock pins pillow via matplotlib."
+register_entry = "Pillow: ImageMath integer divide and modulo trap on INT32_MIN / -1"
+lock = "requirements.txt"
+
+[[accepted]]
+id = "CVE-2026-137940"
+package = "pillow"
+reason = "Same finding and same assessment as the environments/requirements.lock entry above; this lock pins pillow via matplotlib, and the API serves JSON only."
+register_entry = "Pillow: ImageMath integer divide and modulo trap on INT32_MIN / -1"
+lock = "environments/requirements-api.txt"
+
+[[accepted]]
+id = "CVE-2026-137940"
+package = "pillow"
+reason = "Same finding and same assessment as the environments/requirements.lock entry above; this lock pins pillow via matplotlib and streamlit, and the demo has no file or image input."
+register_entry = "Pillow: ImageMath integer divide and modulo trap on INT32_MIN / -1"
+lock = "environments/requirements-demo.txt"
