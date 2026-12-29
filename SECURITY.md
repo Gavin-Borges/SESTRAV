@@ -1020,3 +1020,60 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     deleting it. Re-review at once if any action is pinned by tag instead of SHA, if a job
     that runs a pinned action gains a write scope or `id-token: write` that the Severity
     bullet does not list, or if GitHub starts alerting on SHA-pinned actions.
+
+- **Pillow: ImageMath integer divide and modulo trap on INT32_MIN / -1
+  (GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940):** Risk-accepted on 2026-12-29 (UTC) by maintainer
+  decision, until Pillow publishes a release the advisory's affected range excludes. Per the
+  advisory, `ImageMath`'s `DIV_I` and `MOD_I` macros guard only against a zero divisor
+  (`src/_imagingmath.c:86` and `:89`, instantiated over `INT32` at `:125-126`), so
+  `INT32_MIN / -1` and `INT32_MIN % -1` overflow and raise a hardware divide exception. A
+  mode-`I` image carrying `INT32_MIN` is obtainable from a crafted TIFF (`SampleFormat=2`,
+  `BitsPerSample=32`), so an application that evaluates an ImageMath divide or modulo
+  against a `-1` operand can be crashed.
+  - **Identifiers:** `GHSA-rr9w-vmjp-9cg9`, published 2026-12-22 (UTC), alias
+    `CVE-2026-137940`. pip-audit's OSV feed reports it against pillow 13.0.0 under the id
+    `CVE-2026-137940`, which is therefore the `id` the
+    `environments/accepted_advisories.toml` entries carry.
+  - **Scope:** pillow 13.0.0, which OSV names as the last affected version and which is
+    still PyPI's newest release (uploaded 2026-10-16). Pinned in `requirements.txt`,
+    `environments/requirements.lock`, `environments/requirements-api.txt` and
+    `environments/requirements-demo.txt`; no other tracked lock pins pillow. Every pin is
+    transitive: the locks record it as required by `matplotlib`, the demo lock by
+    `matplotlib` and `streamlit`, and `environments/requirements-lock.in:75` carries the
+    `pillow>=13.0.0` floor raised on 2026-10-19 for the nine advisories 13.0.0 fixed.
+  - **Severity:** Medium (CVSS 4.0 base 5.7,
+    `CVSS:4.0/AV:L/AC:H/AT:P/PR:N/UI:P/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N`; GitHub's advisory
+    database labels it Moderate), CWE-190. The vector is local, needs user interaction, and
+    carries availability impact only: the outcome is a crash, not memory disclosure or code
+    execution. Under **Severity -> action** a Medium is risk-acceptable with written
+    justification on a 30-day target, which from the 2026-12-22 publication runs to
+    2027-01-21 (UTC).
+  - **Not reachable in SESTRAV as measured on 2026-12-29 (UTC).** The flaw needs a call into
+    `ImageMath` over an image the caller did not produce. No tracked Python file imports PIL
+    at all: `git grep -n -E 'ImageMath|from PIL|import PIL|Image\.open' -- '*.py'` returns
+    nothing. Pillow is present only because matplotlib requires it, and the eight tracked
+    files that import matplotlib - `app/demo.py`, `figures/make_figure1.py`,
+    `figures/make_figure2.py`, `functions/stage4_immunogenicity_scoring.py`,
+    `src/calibration_analysis.py`, `src/external_benchmark_comparison.py`,
+    `src/shap_analysis.py` and `src/training_plots.py` - all set the `Agg` backend and
+    write figures SESTRAV has just rendered. None reads an image the pipeline did not write
+    and none evaluates an ImageMath expression. The Streamlit demo has no file or image
+    input (`app/` contains no `file_uploader`, `st.image` or `Image.` call), and the
+    pipeline's only data inputs are FASTA, CSV and YAML, so no tracked path opens a TIFF.
+  - **Mitigation:** none is available and none is needed. OSV lists no patched release and
+    names 13.0.0 as the last affected version, and 13.0.0 is still PyPI's newest as of
+    2026-12-29 (UTC), so there is no version to move to.
+  - **Suppression:** `environments/accepted_advisories.toml` gains four entries for
+    (`CVE-2026-137940`, `pillow`), one per lock above, each pointing back to this entry. The
+    entry with no `lock` field covers `environments/requirements.lock` and is the one the
+    fail-closed `tools/check_lockfile_advisories.py` step reads; the other three cover the
+    advisory `tools/audit_all_locks.py` step, which is `continue-on-error`. Nothing is
+    dismissed in the Security tab and no `--ignore-vuln` flag is used.
+  - **Expiry and re-review trigger:** this acceptance lapses when Pillow publishes a release
+    that the advisory's affected range excludes, or at 2027-01-21 (UTC), the end of the
+    30-day Medium target from publication, whichever comes first, and does not renew without
+    a new dated maintainer decision. When it lapses, mark it resolved or expired here rather
+    than deleting it. Re-review at once if any tracked file imports PIL, evaluates an
+    ImageMath expression, or opens an image the pipeline did not write; if the advisory gains
+    a patched version, a higher severity or a remote vector; or if a lock begins pinning
+    pillow for a reason other than matplotlib or streamlit.
