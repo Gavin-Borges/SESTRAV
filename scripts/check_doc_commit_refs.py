@@ -20,10 +20,10 @@ ORPHANED  the object exists but is not reachable from the target ref, so a
 Both mean a reader cannot verify the citation, which is the property that
 matters.
 
-Reachability is measured from HEAD, not from the base branch. In a pull
-request HEAD is the merge commit, so it models the post-merge state: a doc
-may legitimately cite an earlier commit of the same PR, while a genuinely
-orphaned commit (reachable from no ref at all) is still caught.
+Reachability is measured from HEAD by default. For a pull request, CI passes the
+base branch instead (``--reachable-from origin/<base>``), because a squash merge
+discards the pull request's own commits: a doc that cites one would resolve in the
+pull request and be orphaned on ``main``. Cite the pull request number instead.
 
 Deliberate exclusions
 ---------------------
@@ -236,18 +236,15 @@ def main() -> int:
         default="HEAD",
         help=(
             "Ref that cited commits must be reachable from (default: HEAD). "
-            "HEAD is correct for pull requests: it models the post-merge state, "
-            "so a doc may cite an earlier commit of the same PR without failing, "
-            "while genuinely orphaned commits are still caught."
+            "CI passes the base branch for a pull request, so a doc cannot cite a "
+            "commit of the same pull request, which a squash merge would discard."
         ),
     )
     args = parser.parse_args()
 
     code, _ = run_git(["rev-parse", "--verify", "--quiet", args.reachable_from])
     if code != 0:
-        print(
-            f"error: ref '{args.reachable_from}' does not resolve.", file=sys.stderr
-        )
+        print(f"error: ref '{args.reachable_from}' does not resolve.", file=sys.stderr)
         print("hint: fetch full history (fetch-depth: 0) first.", file=sys.stderr)
         return 2
 
