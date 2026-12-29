@@ -17,6 +17,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **The CI render lock moves tornado from 6.6.1 to 6.6.2, and the semgrep tool lock moves
+  python-dotenv from 1.2.2 to 1.2.5, closing four repository advisories that no scanner here
+  reports.** tornado 6.6.2 lists fixes for GHSA-qg25-9j46-q7p4 / CVE-2026-156148 (the
+  maintainer rates it moderate, CVSS 6.8; OAuth 1.0a login hijack through a relative
+  `callback_uri`), GHSA-f7gj-7hhr-3588 / CVE-2026-156149 (quadratic-time regular expression in
+  `linkify`) and GHSA-hgp3-38vh-pv72 / CVE-2026-156150 (`SimpleAsyncHTTPClient` sends a
+  streamed request body to a redirect target), all published 2026-12-02. python-dotenv 1.2.5
+  fixes GHSA-3f4c-pq79-c39p / CVE-2026-142609 (high, CVSS 7.3, published 2026-12-26):
+  `dotenv list` with `--format=shell` or `--format=export` prints variable names unquoted, so a
+  crafted `.env` can run commands when a shell evaluates that output. Neither package is
+  imported by a tracked Python file, and nothing tracked runs the `dotenv` command. No other
+  tracked lock pins either one. On 2026-12-29 PyPI's own vulnerability feed listed nothing
+  against tornado 6.6.1 or python-dotenv 1.2.2. In
+  `environments/requirements-ci-render.txt`, which is maintained by hand, only tornado's
+  version and hashes change: all 43 files PyPI publishes for 6.6.2 are hashed. On Linux with
+  Python 3.13, `pip install --require-hashes` of that lock into a clean venv installs 6.6.2,
+  `pip check` is clean, and nbclient runs a notebook on the python3 kernel;
+  `quarto render docs/results_report.qmd` was not run locally. python-dotenv reaches the
+  semgrep lock through mcp and pydantic-settings, so `environments/requirements-semgrep.in`
+  now floors it at 1.2.5, and `tools/update_dependencies.py --ci-env semgrep --target
+  python-dotenv` moved that one package and nothing else.
 - **Pillow 13.0.0's ImageMath divide-by-`-1` trap is risk-accepted in the four locks that pin
   it, which turns the `pip-audit` job green.** GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 (medium,
   CVSS 4.0 base 5.7, CWE-190), published 2026-12-22, is the only finding `pip-audit` reports on
