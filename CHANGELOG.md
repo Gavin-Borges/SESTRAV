@@ -1044,6 +1044,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the override's return.
 
 ### Fixed
+- **`docs/releasing.md` no longer says that nothing on the server stops a tag push.** It
+  said that no ruleset covers `refs/tags/*`. That stopped being true on 2026-12-22, when
+  the `release-tags` ruleset was created. By GitHub's documentation, while it is active
+  the server refuses to create, move or delete any tag, so the documented release
+  commands are expected to fail at the push; no refused push was observed. The page now
+  says so and gives the command that reads the live enforcement status, rules and bypass
+  list. Documentation only: no workflow, test, dependency or repository setting changes.
 - **`scripts/run_prime_wrapper.py`'s WSL PRIME probe now gives up after 20 seconds and
   treats a timeout as "WSL PRIME not available", instead of waiting without limit.** The
   probe `subprocess.run(["wsl", "-e", "bash", "-c", PRIME_WSL_PROBE], ...)` carried no

@@ -79,12 +79,29 @@ signed with it yet (see the `version_tags_signed` note below).
    git push origin v2.0.2
    ```
 
-   **The tag push is the point of no return, and nothing on the server stops it.**
-   Ruleset `Protect Main Branch` targets `refs/heads/main` only; no ruleset covers
-   `refs/tags/*`, so a tag push needs no pull request, no review and no required
-   check. It starts the Release workflow and, for a `vX.Y.Z` tag, the container
-   workflow, and if the `PYPI_PUBLISH` repository variable is `true` it queues an
-   upload PyPI will never let you replace for that version number.
+   **While the tag ruleset is active, expect the server to refuse this push.** Ruleset
+   `release-tags` (id `30192005`, created 2026-12-22) targets every tag. It restricts
+   creating, updating and deleting one, and blocks force pushes. Its bypass list was
+   empty when read on 2026-12-25, so by GitHub's documentation the refusal covers every
+   account, the maintainer's included; no refused push was observed. The maintainer can
+   change the enforcement status, the rules and the bypass list, so read all three
+   before you tag:
+
+   ```bash
+   gh api repos/Gavin-Borges/SESTRAV/rulesets/30192005 \
+     --jq '{enforcement, rules: [.rules[].type], bypass_actors}'
+   ```
+
+   `bypass_actors` reads `null`, not `[]`, for an account that cannot edit the ruleset.
+   The enforcement status applies to the whole ruleset: whenever it is not `active`,
+   existing tags can be moved or deleted as well as new ones created.
+
+   **Once the server accepts it, the tag push is the point of no return.** Ruleset
+   `Protect Main Branch` targets `refs/heads/main` only, so a tag push needs no pull
+   request, no review and no required check. It starts the Release workflow and, for a
+   `vX.Y.Z` tag, the container workflow, and if the `PYPI_PUBLISH` repository variable
+   is `true` it queues an upload PyPI will never let you replace for that version
+   number.
 
    `scripts/hooks/pre-push` Check 1b is the local mitigation. It re-runs the Release
    workflow's own version assertions before the push instead of after it, on the files
