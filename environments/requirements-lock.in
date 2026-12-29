@@ -54,7 +54,14 @@ gitpython>=3.2.1
 # settings), CVE-2026-97688 / GHSA-gh4c-6fx4-qh6g and CVE-2026-97689 /
 # GHSA-vxq7-64xx-v4gw (streaming decompression and chunked decoding). All three
 # list 2.8.0 as the fix.
-urllib3>=2.8.0
+# urllib3: GHSA-rhw4-jf8v-p749 / CVE-2026-141412 (high; proxy headers sent to the
+# target server after a low-level redirect), GHSA-8qhf-47q9-4g2j / CVE-2026-141413
+# (high; a multi-member gzip body repeats data until memory runs out),
+# GHSA-3964-798m-7ccq / CVE-2026-141414 (high; a negative chunk size buffers without
+# limit) and GHSA-c576-wqhc-7pm8 / CVE-2026-141415 (medium; an endless loop under
+# brotlicffi). All four list 2.8.1 as the fix. None is in GitHub's reviewed advisory
+# database (each returned 404 there on 2026-12-23). Pulled in by requests.
+urllib3>=2.8.1
 # certifi: GHSA-6q48-6c7w-9gw2 / PYSEC-2026-4320 (critical; releases before
 # 2026.10.18 bundle the emSign ECC Root CA - G3 root, and eight intermediate CA
 # certificates that chain to it have compromised private keys). It lists
@@ -86,3 +93,9 @@ platformdirs>=4.14.8
 # 1.11.2. None of the four is in GitHub's reviewed advisory database (each
 # returned 404 there on 2026-12-22). Pulled in by fastapi.
 starlette>=1.11.2
+# sqlalchemy: GHSA-r8f3-r58r-x62g (high, no CVE id on 2026-12-23; an untrusted SQL
+# identifier or inline literal that contains one of the compiler's own placeholder
+# tokens can break out of its quoting) lists 2.0.59 as the fix for the 2.0 series. It
+# is not in GitHub's reviewed advisory database (404 there on 2026-12-23). Pulled in
+# by sqlmodel, which snakemake requires.
+sqlalchemy>=2.0.59

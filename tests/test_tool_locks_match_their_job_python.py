@@ -12,6 +12,12 @@ tomli, which Python 3.13 does not need.
 
 The runtime and ci locks are installed across a Python matrix on purpose, so for
 them the compile target must be one of the matrix versions, not all of them.
+
+A spec may name a patch release (the semgrep spec compiles for 3.11.5, the oldest
+Python its bracex pin supports) while its jobs select the minor version. setup-python
+resolves a bare minor version to the release on the runner image. That counts as a match
+here, and this test does not check which patch release the image has; a job that itself
+pins a patch release older than the spec's is not a match.
 """
 
 from __future__ import annotations
@@ -55,6 +61,22 @@ def job_pythons(job: dict) -> set[str]:
     return versions
 
 
+def job_python_satisfies(job_python: str, compiled_for: str) -> bool:
+    """Whether a lock compiled for `compiled_for` suits a job selecting `job_python`.
+
+    Same minor version, and not an older patch release. A job that selects a bare
+    minor version ("3.11") gets the release on the runner image, which is assumed to
+    meet any patch level the spec names; a spec that names a bare minor version
+    accepts any of them.
+    """
+    job, spec = job_python.split("."), compiled_for.split(".")
+    if job[:2] != spec[:2]:
+        return False
+    if len(job) < 3 or len(spec) < 3:
+        return True
+    return int(job[2]) >= int(spec[2])
+
+
 _PIP_INSTALL = re.compile(r"\bpip(?:3(?:\.\d+)?)?\s+install\b")
 
 
@@ -92,7 +114,11 @@ def test_lock_is_compiled_for_the_python_of_its_installing_jobs(spec) -> None:
         matrix = set().union(*jobs.values())
         assert spec.python_version in matrix, (spec.name, spec.python_version, jobs)
     else:
-        wrong = {w: p for w, p in jobs.items() if p != {spec.python_version}}
+        wrong = {
+            where: pythons
+            for where, pythons in jobs.items()
+            if not all(job_python_satisfies(p, spec.python_version) for p in pythons)
+        }
         assert not wrong, f"{spec.name} is compiled for {spec.python_version}: {wrong}"
 
 
@@ -100,6 +126,26 @@ def test_most_specs_are_checked_against_a_single_python() -> None:
     """Guard against the parametrized test skipping its way to green."""
     checked = [s for s in LOCK_SPECS if s.name not in MULTI_PYTHON_SPECS and installing_pythons(s.output)]
     assert len(checked) >= 7, [s.name for s in checked]
+
+
+@pytest.mark.parametrize(
+    ("job_python", "compiled_for", "expected"),
+    [
+        ("3.11", "3.11", True),
+        ("3.11", "3.11.5", True),
+        ("3.11.5", "3.11.5", True),
+        ("3.11.15", "3.11.5", True),
+        ("3.11.4", "3.11.5", False),
+        ("3.11.4", "3.11", True),
+        ("3.12", "3.11.5", False),
+        ("3.12", "3.11", False),
+        ("3.1", "3.11", False),
+    ],
+)
+def test_a_patch_level_target_matches_its_minor_version_and_no_older_patch(
+    job_python: str, compiled_for: str, expected: bool
+) -> None:
+    assert job_python_satisfies(job_python, compiled_for) is expected
 
 
 def test_job_pythons_expands_a_matrix_and_reads_a_literal() -> None:

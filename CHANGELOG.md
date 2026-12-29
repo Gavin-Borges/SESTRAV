@@ -38,6 +38,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `tests/test_dependency_tooling.py` holds every hash-pinned lock that pins starlette to it.
   Compiled with `tools/update_dependencies.py --target starlette`; no other pin moves.
   `docs/sbom.json` and `docs/DEPENDENCY_LICENSES.md` are regenerated from the new lock.
+- **urllib3 moves to 2.8.1 in the seven locks that pin it, and sqlalchemy to 2.0.59 in the two
+  that do, closing five advisories that GitHub's advisory database did not carry.** urllib3 goes
+  from 2.8.0 in `requirements.txt` and, under `environments/`, `requirements.lock` and the `api`,
+  `demo`, `ci`, `pip-audit` and `semgrep` locks. That closes GHSA-rhw4-jf8v-p749 /
+  CVE-2026-141412 (high), proxy headers sent to the target server after a low-level redirect;
+  GHSA-8qhf-47q9-4g2j / CVE-2026-141413 (high), a multi-member gzip body whose data repeats;
+  GHSA-3964-798m-7ccq / CVE-2026-141414 (high), a negative chunk size that buffers without limit;
+  and GHSA-c576-wqhc-7pm8 / CVE-2026-141415 (medium), an endless loop under brotlicffi. The
+  last one lists 2.8.1 as fixed, but the fix itself is brotlicffi 1.2.1.0. The second and third
+  are reachable from `src/external_predictors.py` (NetChop and TAPreg) and
+  `src/verify/iedb_multi_virus_extractor.py` (IEDB) if one of those servers, or something able to
+  answer for it, sends a hostile body. Measured against a loopback server that declares a chunk
+  size of -1 and sends 200 MB: on 2.8.0 each of the three callers read all of it before failing,
+  and on 2.8.1 each failed before the first megabyte. The first needs a redirect setting that
+  requests turns off, and the fourth a package that no lock pins. sqlalchemy goes from 2.0.51 in
+  `environments/requirements.lock` and 2.0.50 in `environments/requirements-ci.txt`, closing
+  GHSA-r8f3-r58r-x62g (high), where an untrusted SQL identifier can break out of its quoting. It
+  arrives through snakemake, which opens a database only under `--persistence-backend db`, and
+  nothing here passes that. `environments/requirements-lock.in` raises its urllib3 floor to 2.8.1
+  and gains `sqlalchemy>=2.0.59`, and `tests/test_dependency_tooling.py` holds every hash-pinned
+  lock to both. Compiled with `tools/update_dependencies.py --target urllib3`, then
+  `--target sqlalchemy`; those two compiles move no other pin. `docs/sbom.json` and
+  `docs/DEPENDENCY_LICENSES.md` are regenerated from the new lock.
 - **The required Bandit check no longer takes options from a `.bandit` file in a pull
   request's own tree.** The `Run Bandit` step of `.github/workflows/security.yml` now runs
   `bandit -r . -ll --ini /dev/null -x ./tests/,./.ci_test_venv/,./.venv/,./build/`. With no
@@ -58,6 +81,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   command. `SECURITY.md`'s Register entry on the required Bandit check is marked resolved,
   and the CI gate map's `Bandit Security Scan` row records the gap as closed. No
   dependency changes.
+- **The semgrep tool lock moves bracex from 3.2.4 to 3.4 and wcmatch from 13.0 to 13.0.2, closing
+  four advisories that GitHub's advisory database did not carry.** bracex 3.3 fixes
+  GHSA-pp9p-82pw-f8cj (high), a brace group of long zero runs that can backtrack for over a
+  minute. wcmatch 13.0.1 fixes GHSA-pr9p-wrrx-w388 and GHSA-q36h-9cxh-6vvp (medium; slow matching
+  and unbounded memory under EXTMATCH), and 13.0.2 fixes GHSA-h4vr-vm2g-mqw3 (medium; slow
+  matching under NUMRANGE). None is reached as semgrep is used here: semgrep 1.179.0 calls
+  wcmatch only through `glob.globmatch` with `GLOBSTAR` and `DOTGLOB`, and wcmatch calls bracex
+  only under `BRACE`.
+  bracex 3.3 and later need Python 3.11.5, and uv reads a bare 3.11 as 3.11.0, so
+  `tools/update_dependencies.py --target bracex` exited 0 without moving the pin. The semgrep spec
+  now compiles for 3.11.5, and `tests/test_tool_locks_match_their_job_python.py` accepts a patch
+  release whose minor version the installing jobs select. The wcmatch line of
+  `environments/semgrep-overrides.txt` becomes `wcmatch>=13.0.2,<14`; wcmatch 13.0.2 requires
+  `bracex>=3.4`, so one compile moves both, and no other pin moves. On Linux the custom-rule scan,
+  the advisory `p/python` scan and the rule fixtures gave the same results under both locks.
+  `tests/test_dependency_tooling.py` holds the lock at wcmatch 13.0.2 and bracex 3.3 or later.
 - **The semgrep tool lock moves wcmatch from 11.2 to 13.0, closing GHSA-5fhc-4v76-7q52
   (medium, no CVE id).** With GLOBSTAR, wcmatch <= 12.0.4 matches a pattern with three or more
   `**` separated by other text in time that grows as a high power of the path length
@@ -369,7 +408,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `[::1]:8000` get 400 too. How the middleware matches changed with the starlette pin.
   Starlette 1.3.1 matched the Host up to its first colon exactly and case-sensitively, so
   it allowed `localhost:evil` and refused `LOCALHOST`, and could not allow an IPv6 literal.
-  Starlette 1.10.0, the version now locked, reads the Host as a name and an optional
+  Starlette 1.10.0, which replaced it in the lock, reads the Host as a name and an optional
   all-digit port and compares the name lowercased, so it refuses `localhost:evil`,
   `localhost:` and `localhost:8000:9` and allows `LOCALHOST` and `Localhost:8000`, as
   measured on Linux with fastapi 0.165.0 and uvicorn 0.54.0; it would allow `[::1]` if
@@ -405,7 +444,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   middleware's refusals carries `Connection: close`, so uvicorn closes the connection once
   the response is sent. Without the header it kept a keep-alive connection open and read
   and discarded whatever body the client went on sending, without limit: on Linux with
-  fastapi 0.165.0, starlette 1.10.0 and uvicorn 0.54.0, the versions now locked, a client
+  fastapi 0.165.0, starlette 1.10.0 and uvicorn 0.54.0, the versions locked then, a client
   that went on streaming a chunked body after reading the 413 had over 20,000 MiB accepted
   in 8 seconds, and one that had declared a 10^15-byte `Content-Length` over 6,000 MiB.
   With the header the same clients' writes were reset instead of being read without limit,

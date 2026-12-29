@@ -151,7 +151,8 @@ OVERRIDDEN_SPECS = {"semgrep": "environments/semgrep-overrides.txt"}
 # mcp (CVE-2026-59951) and the five OpenTelemetry packages semgrep itself
 # declares (opentelemetry-api carries CVE-2026-114603; semgrep pins the other
 # four to the same release family, so they have to move with it), and wcmatch
-# (CVE-2026-132276, then GHSA-5fhc-4v76-7q52; semgrep declares wcmatch~=8.3).
+# (CVE-2026-132276, then GHSA-5fhc-4v76-7q52, then the three advisories behind
+# WCMATCH_ADVISORY_FLOOR below; semgrep declares wcmatch~=8.3).
 SEMGREP_OVERRIDDEN_PACKAGES = {
     "mcp",
     "opentelemetry-api",
@@ -260,10 +261,18 @@ MCP_ADVISORY_FLOOR = "1.30.0"
 # (source: gh api advisories/GHSA-mf5v-w3w3-f6cg), so the floor is 1.45.2.
 OPENTELEMETRY_API_ADVISORY_FLOOR = "1.45.2"
 # CVE-2026-132276 / GHSA-53pm-wgxf-c6qf covers wcmatch <= 11.1 and is fixed in 11.2.
-# GHSA-5fhc-4v76-7q52 (no CVE id; a wcmatch repository advisory that GitHub's
-# global advisory database returned 404 for on 2026-12-02) covers <= 12.0.4 and
-# is fixed in 13.0, so the floor is 13.0.
-WCMATCH_ADVISORY_FLOOR = "13.0"
+# GHSA-5fhc-4v76-7q52 / CVE-2026-141598 (a wcmatch repository advisory; GitHub's
+# global advisory database returned 404 for it on 2026-12-02 and has carried it,
+# with the CVE id, since 2026-12-22) covers <= 12.0.4 and
+# is fixed in 13.0. GHSA-pr9p-wrrx-w388 and GHSA-q36h-9cxh-6vvp cover <= 13.0 and are
+# fixed in 13.0.1, and GHSA-h4vr-vm2g-mqw3 covers >=11.0,<=13.0.1 and is fixed in
+# 13.0.2 (wcmatch repository advisories; 404 in the global database on 2026-12-23),
+# so the floor is 13.0.2.
+WCMATCH_ADVISORY_FLOOR = "13.0.2"
+# GHSA-pp9p-82pw-f8cj (high; a facelessuser/bracex repository advisory, 404 in the
+# global database on 2026-12-23) covers bracex >=3.0.1,<=3.2.4 and is fixed in 3.3.
+# The override file does not name bracex: wcmatch 13.0.2 requires bracex>=3.4 itself.
+BRACEX_ADVISORY_FLOOR = "3.3"
 
 
 def _single_semgrep_lock_pin(package: str) -> str:
@@ -299,6 +308,26 @@ def test_the_semgrep_lock_pins_wcmatch_at_or_above_its_advisory_fix():
     assert Version(pin) >= Version(WCMATCH_ADVISORY_FLOOR), (
         f"the semgrep lock pins wcmatch=={pin}, below {WCMATCH_ADVISORY_FLOOR}"
     )
+
+
+def test_the_semgrep_lock_pins_bracex_at_or_above_its_advisory_fix():
+    from packaging.version import Version
+
+    pin = _single_semgrep_lock_pin("bracex")
+    assert Version(pin) >= Version(BRACEX_ADVISORY_FLOOR), (
+        f"the semgrep lock pins bracex=={pin}, below {BRACEX_ADVISORY_FLOOR}"
+    )
+
+
+def test_the_semgrep_spec_compiles_for_a_python_bracex_supports():
+    # uv reads a bare "3.11" as 3.11.0, and bracex 3.3 and later declare
+    # `Requires-Python: >=3.11.5`. While this spec compiled for "3.11" and its
+    # override still admitted wcmatch 13.0, `--target bracex` exited 0 and left the
+    # pin at 3.2.4, inside GHSA-pp9p-82pw-f8cj.
+    from packaging.version import Version
+
+    semgrep = next(spec for spec in LOCK_SPECS if spec.name == "semgrep")
+    assert Version(semgrep.python_version) >= Version("3.11.5"), semgrep.python_version
 
 
 # pip-audit reports advisories against pyjwt 2.13.0 and 2.14.0 and none against
@@ -351,6 +380,16 @@ PYDANTIC_ADVISORY_FLOOR = "2.14.2"
 # cover >=0.8.5,<1.11.2 and >=0.1.8,<1.11.2 (Kludex/starlette). 1.11.2 is the
 # first release outside all four.
 STARLETTE_ADVISORY_FLOOR = "1.11.2"
+# Added 2026-12-23, when the global advisory database returned 404 for each of these.
+# GHSA-rhw4-jf8v-p749 / CVE-2026-141412, GHSA-8qhf-47q9-4g2j / CVE-2026-141413,
+# GHSA-3964-798m-7ccq / CVE-2026-141414 and GHSA-c576-wqhc-7pm8 / CVE-2026-141415 cover
+# urllib3 releases from 1.26.0, 2.6.0, 1.10.3 and 2.6.2 (urllib3/urllib3); all four list
+# 2.8.1 as fixed. For the last one the fix itself is brotlicffi 1.2.1.0, which no lock pins.
+URLLIB3_ADVISORY_FLOOR = "2.8.1"
+# GHSA-r8f3-r58r-x62g covers sqlalchemy <2.0.59 and >=2.1.0b1,<2.1.10
+# (sqlalchemy/sqlalchemy). A single floor cannot express the second range, so this
+# holds for the 2.0 series, which sqlmodel 0.0.37 keeps both locks on.
+SQLALCHEMY_ADVISORY_FLOOR = "2.0.59"
 
 
 def _pins_below_floor(
@@ -396,6 +435,14 @@ def _pins_below_floor(
             "starlette",
             STARLETTE_ADVISORY_FLOOR,
             id="starlette-GHSA-g2cf-gvmv-xqv6-r9ph-x68w-rx5r-c375-xmjr-3hg8-x93w-7jmp-whwp",
+        ),
+        pytest.param(
+            "urllib3",
+            URLLIB3_ADVISORY_FLOOR,
+            id="urllib3-GHSA-rhw4-jf8v-p749-8qhf-47q9-4g2j-3964-798m-7ccq-c576-wqhc-7pm8",
+        ),
+        pytest.param(
+            "sqlalchemy", SQLALCHEMY_ADVISORY_FLOOR, id="sqlalchemy-GHSA-r8f3-r58r-x62g"
         ),
     ],
 )
