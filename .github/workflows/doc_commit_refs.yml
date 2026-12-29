@@ -31,8 +31,18 @@ jobs:
           python-version: '3.11'
 
       - name: Verify every commit SHA cited in tracked docs still resolves
-        # Reachability is measured from HEAD. For a pull request that is the
-        # merge commit, which is exactly the state a reader will clone after
-        # merge - so citing an earlier commit of this same PR is allowed,
-        # while a commit reachable from no ref is still reported.
-        run: python scripts/check_doc_commit_refs.py
+        # A squash merge discards the pull request's own commits, so a document
+        # citing one would pass here and then fail on main and on every later
+        # pull request. Reachability on a pull request is therefore measured
+        # from the base branch, and on a push from HEAD.
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # fetch-depth: 0 above fetches every branch into refs/remotes/origin/*, so
+          # origin/<base> normally resolves already. This fetch makes that explicit
+          # rather than resting on actions/checkout's refspec: the script exits 2 when
+          # the ref does not resolve, and this is a required check.
+          if [ -n "$BASE_REF" ]; then
+            git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          fi
+          python scripts/check_doc_commit_refs.py --reachable-from "${BASE_REF:+origin/}${BASE_REF:-HEAD}"
