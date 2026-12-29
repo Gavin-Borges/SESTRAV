@@ -61,6 +61,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   lock to both. Compiled with `tools/update_dependencies.py --target urllib3`, then
   `--target sqlalchemy`; those two compiles move no other pin. `docs/sbom.json` and
   `docs/DEPENDENCY_LICENSES.md` are regenerated from the new lock.
+- **docutils moves to 0.23.2 in the two locks that pin it, closing CVE-2026-144963 and
+  CVE-2026-144966 (Dependabot alerts 216 and 217).** `environments/requirements.lock` and
+  `environments/requirements-ci.txt` go from 0.22.4. CVE-2026-144963 / GHSA-c3cf-rq9c-2hg9 (high)
+  is TeX injection in the LaTeX writer through image URIs, and CVE-2026-144966 /
+  GHSA-v94f-35v7-v735 (medium) is script injection in the HTML writers through image alt text.
+  Both were published on 2026-12-04 and are fixed in 0.23.1, so the high one missed the 7-day
+  target in `SECURITY.md`, which was 2026-12-11. docutils arrives only through snakemake, which
+  renders report captions with it under `snakemake --report`; nothing in this repository runs that
+  or imports docutils. snakemake 9.27.2, the newest release, still declares `docutils<0.23`, so
+  both locks now compile with `--overrides environments/docutils-overrides.txt`, which states when
+  to retire it. Neither lock satisfies snakemake's own metadata while it stands, so every install
+  of either must pass `--no-deps`. The install in `.github/workflows/iedb_benchmark.yml` was the
+  one that did not, and now does. snakemake never uses the LaTeX writer. In a
+  `snakemake --report` run on Linux, a script in the alt text of an `.svg`, `.swf` or `.mp4`
+  caption image reached the report unescaped under 0.22.4, where it could run in a browser, and
+  was escaped under 0.23.2. `tests/test_dependency_tooling.py` holds both locks at 0.23.1 or
+  later, fails an install of either without `--no-deps`, now in `singularity.def` and `README.md`
+  too, and fails once the pinned snakemake admits the fix. `pip install ".[pipeline]"`
+  resolves from `pyproject.toml` and still selects docutils below 0.23. No other pin moves.
+  `docs/sbom.json` and `docs/DEPENDENCY_LICENSES.md` are regenerated from the new lock.
 - **The required Bandit check no longer takes options from a `.bandit` file in a pull
   request's own tree.** The `Run Bandit` step of `.github/workflows/security.yml` now runs
   `bandit -r . -ll --ini /dev/null -x ./tests/,./.ci_test_venv/,./.venv/,./build/`. With no

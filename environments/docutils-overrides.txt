@@ -1,0 +1,39 @@
+# uv override file for environments/requirements-ci.in and
+# environments/requirements-lock.in, which includes it. tools/update_dependencies.py
+# passes it as `--overrides` for the `ci` and `lock` specs. An override REPLACES
+# every requirement on the named package, so the line below is the only constraint
+# uv applies to docutils in those two locks.
+#
+# WHY: docutils before 0.23.1 carries CVE-2026-144963 / GHSA-c3cf-rq9c-2hg9 (high,
+# TeX injection in the LaTeX writer through image URIs) and CVE-2026-144966 /
+# GHSA-v94f-35v7-v735 (medium, script injection in the HTML writers through image
+# alt text). Only snakemake requires docutils here. snakemake 9.27.0 (pinned) and
+# 9.27.2 (the newest on PyPI on 2026-12-23) both declare `docutils<0.23,>=0.20`, so
+# no snakemake upgrade reaches the fix. Upstream request: snakemake/snakemake#4418.
+#
+# MEASURED on Linux (WSL Ubuntu) / Python 3.11, snakemake and its dependencies
+# installed from the ci lock `--no-deps --require-hashes`: `snakemake --report` on a
+# two-rule workflow whose captions use a table, a code block, math, a link and images
+# with a script in their alt text. Under docutils 0.22.4 the alt text of an .svg, .swf
+# or .mp4 image reached report.html unescaped, and `</script><script>...` in it ran
+# when a browser opened the report; under 0.23.2 it was escaped. A .png image's alt
+# text was escaped under both. With harmless alt text the two reports are the same.
+#
+# CONSEQUENCES:
+#   - Neither lock satisfies snakemake's own metadata, so every install of either
+#     must pass --no-deps. tests/test_dependency_tooling.py fails a workflow, image
+#     definition, Makefile, README or shell script install that does not.
+#   - A recompile that does not pass this file walks docutils back below 0.23
+#     without an error. The docutils floor test in the same module fails that lock.
+#   - The upper bound stops at the measured series. Re-run the report comparison
+#     before raising it.
+#   - `pip install ".[pipeline]"` resolves from pyproject.toml, not from a lock, so
+#     it still selects docutils < 0.23 until snakemake raises its cap.
+#
+# EXIT CONDITION (docutils): once a snakemake release admits docutils>=0.23.1, bump
+# snakemake in requirements-ci.in, then delete this file, the two `overrides=`
+# entries in tools/update_dependencies.py and the OVERRIDDEN_SPECS entries in
+# tests/test_dependency_tooling.py, and recompile. A test in that module fails when
+# the pinned snakemake meets this condition; it and the test of this file's contents
+# skip once no spec names this file, and can then be deleted. Keep the floor test.
+docutils>=0.23.1,<0.24

@@ -143,9 +143,13 @@ def test_ci_env_cannot_select_the_application_lockfiles():
         assert update_dependencies.select_specs(ci_env=name) == []
 
 
-# The one spec permitted a uv override file, and the file it must name. Every
+# The specs permitted a uv override file, and the file each must name. Every
 # other spec must compile without one.
-OVERRIDDEN_SPECS = {"semgrep": "environments/semgrep-overrides.txt"}
+OVERRIDDEN_SPECS = {
+    "semgrep": "environments/semgrep-overrides.txt",
+    "ci": "environments/docutils-overrides.txt",
+    "lock": "environments/docutils-overrides.txt",
+}
 
 # The exact set of packages the semgrep override may lift, and nothing else:
 # mcp (CVE-2026-59951) and the five OpenTelemetry packages semgrep itself
@@ -164,7 +168,7 @@ SEMGREP_OVERRIDDEN_PACKAGES = {
 }
 
 
-def test_only_the_semgrep_spec_compiles_with_a_uv_override_file():
+def test_only_the_permitted_specs_compile_with_a_uv_override_file():
     # History: requirements.in / requirements-lock.in floor setuptools>=83.0.0
     # for GHSA-h35f-9h28-mq5c, which collided with torch 2.12.0's declared
     # `setuptools<82` build-metadata cap and made both specs unsatisfiable for
@@ -179,7 +183,10 @@ def test_only_the_semgrep_spec_compiles_with_a_uv_override_file():
     # reinstated for mcp and OpenTelemetry: every semgrep release from 1.179.0
     # through 1.182.1 declares mcp==1.29.0 exactly (CVE-2026-59951, fixed in
     # 1.30.0) and opentelemetry-api~=1.37.0 (CVE-2026-114603, fixed in 1.45.1).
-    # That spec is named here so that any other is not.
+    #
+    # The ci and lock specs lift docutils past snakemake's `docutils<0.23` for
+    # CVE-2026-144963 and CVE-2026-144966, both fixed in 0.23.1.
+    # Those specs are named here so that any other is not.
     root = pathlib.Path(update_dependencies.REPO_ROOT)
     for spec in LOCK_SPECS:
         command = build_command(spec)
@@ -224,6 +231,69 @@ def test_the_semgrep_override_lifts_exactly_its_named_set_and_states_its_exit_co
     assert "EXIT CONDITION (mcp)" in text
     assert "EXIT CONDITION (OpenTelemetry)" in text
     assert "EXIT CONDITION (wcmatch)" in text
+
+
+DOCUTILS_OVERRIDE = "environments/docutils-overrides.txt"
+
+
+def _skip_unless_the_docutils_override_is_in_use():
+    if not any(spec.overrides == DOCUTILS_OVERRIDE for spec in LOCK_SPECS):
+        pytest.skip(f"no LockSpec uses {DOCUTILS_OVERRIDE}; this test can be deleted")
+
+
+def test_the_docutils_override_lifts_only_docutils_and_states_its_exit_condition():
+    from packaging.requirements import Requirement
+
+    _skip_unless_the_docutils_override_is_in_use()
+    path = pathlib.Path(update_dependencies.REPO_ROOT) / DOCUTILS_OVERRIDE
+    assert [Requirement(line).name for line in _requirement_lines(path)] == ["docutils"]
+    assert "EXIT CONDITION (docutils)" in path.read_text(encoding="utf-8")
+
+
+# CVE-2026-144963 / GHSA-c3cf-rq9c-2hg9 and CVE-2026-144966 / GHSA-v94f-35v7-v735
+# cover docutils before 0.23.1. Stated apart from the override file, so a lock
+# compiled without it fails here.
+DOCUTILS_ADVISORY_FLOOR = "0.23.1"
+
+
+@pytest.mark.parametrize("spec_name", ["ci", "lock"])
+def test_the_snakemake_locks_pin_docutils_at_or_above_its_advisory_fix(spec_name):
+    from packaging.version import Version
+
+    spec = next(spec for spec in LOCK_SPECS if spec.name == spec_name)
+    root = pathlib.Path(update_dependencies.REPO_ROOT)
+    pins = _lock_pins(root / spec.output).get("docutils", [])
+    assert len(pins) == 1, f"{spec.output}: docutils pinned {pins}"
+    assert Version(pins[0]) >= Version(DOCUTILS_ADVISORY_FLOOR), (
+        f"{spec.output} pins docutils=={pins[0]}, below {DOCUTILS_ADVISORY_FLOOR}"
+    )
+
+
+def test_the_docutils_override_is_retired_once_the_pinned_snakemake_admits_the_fix():
+    from importlib import metadata
+
+    from packaging.requirements import Requirement
+
+    _skip_unless_the_docutils_override_is_in_use()
+    root = pathlib.Path(update_dependencies.REPO_ROOT)
+    lock_pins = _lock_pins(root / "environments/requirements-ci.txt")
+    pinned = lock_pins["snakemake"]
+    try:
+        installed = metadata.distribution("snakemake")
+    except metadata.PackageNotFoundError:
+        pytest.skip("snakemake is not installed")
+    if pinned != [installed.version]:
+        pytest.skip(f"snakemake {installed.version} is installed, the lock pins {pinned}")
+    declared = [Requirement(line) for line in installed.requires or []]
+    docutils = [requirement for requirement in declared if requirement.name == "docutils"]
+    assert len(docutils) == 1, docutils
+    # The locked version as well as the floor: a range can admit one and not the other.
+    fixed = [DOCUTILS_ADVISORY_FLOOR, *lock_pins["docutils"]]
+    admitted = [version for version in fixed if version in docutils[0].specifier]
+    assert not admitted, (
+        f"snakemake {installed.version} declares {docutils[0]}, which admits {admitted}: "
+        f"retire {DOCUTILS_OVERRIDE}"
+    )
 
 
 def test_every_overridden_lock_pins_a_version_its_override_admits():
@@ -488,10 +558,11 @@ def _unguarded_installs(text: str, lock_name: str) -> list[str]:
 
 
 def _install_surfaces(root: pathlib.Path) -> list[pathlib.Path]:
-    """Files that can install a lock: workflows and actions, images, make, shell."""
+    """Files that can install a lock: workflows, images, make, shell, and the README."""
     paths = [p for pattern in ("*.yml", "*.yaml") for p in (root / ".github").rglob(pattern)]
     paths += [p for p in root.glob("Dockerfile*") if p.is_file()]
-    paths += [p for p in (root / "Makefile",) if p.is_file()]
+    named = ("Makefile", "singularity.def", "README.md")
+    paths += [root / name for name in named if (root / name).is_file()]
     for directory in ("scripts", "tools"):
         paths += list((root / directory).rglob("*.sh"))
     return sorted(set(paths))
@@ -504,8 +575,8 @@ def test_every_install_of_an_overridden_lock_skips_resolution():
     # `pip install --require-hashes -r environments/requirements-semgrep.txt`
     # exited 1 against the overridden lock and 0 with --no-deps added. It was
     # dormant while no spec set `overrides`, and is active again since the
-    # semgrep spec's mcp and OpenTelemetry override: security.yml's two semgrep
-    # installs are the installs it checks.
+    # semgrep spec's mcp and OpenTelemetry override. Since the docutils override
+    # it checks every install of the ci and production locks as well.
     overridden = [spec for spec in LOCK_SPECS if spec.overrides]
     if not overridden:
         # Report the dormancy instead of passing on an empty loop, so a run that

@@ -29,7 +29,7 @@
 | cuda-pathfinder                       | 1.6.0       | Apache-2.0                                                                                          |
 | cuda-toolkit                          | 13.0.3.0    | UNKNOWN                                                                                             |
 | cycler                                | 0.12.1      | BSD License                                                                                         |
-| docutils                              | 0.22.4      | BSD License; GNU General Public License (GPL); Public Domain                                        |
+| docutils                              | 0.23.2      | BSD License; GNU General Public License (GPL); Public Domain                                        |
 | dpath                                 | 2.2.0       | MIT License                                                                                         |
 | et_xmlfile                            | 2.0.0       | MIT License                                                                                         |
 | fastapi                               | 0.165.0     | MIT                                                                                                 |
