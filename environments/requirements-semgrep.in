@@ -14,6 +14,16 @@ semgrep==1.179.0
 # cryptography>=50.0.1 without help, then recompile and re-verify hashes.
 cryptography>=50.0.1
 
+# python-dotenv: GHSA-3f4c-pq79-c39p / CVE-2026-142609 (high; `dotenv list` with
+# --format=shell or --format=export prints variable names unquoted, so a crafted
+# .env file can run commands when a shell evaluates that output). It lists 1.2.5 as
+# the fix. Arrives here transitively, mcp -> pydantic-settings -> python-dotenv, and
+# nothing tracked runs the dotenv command, so this is defence in depth, floored so
+# that a future recompile cannot walk it back.
+# EXIT CONDITION: drop this floor once pydantic-settings itself requires
+# python-dotenv>=1.2.5, or no longer requires it, then recompile.
+python-dotenv>=1.2.5
+
 # pyjwt needs no floor and no override here: semgrep 1.179.0 itself requires
 # pyjwt[crypto]>=2.15.0,<3. pip-audit reports advisories against pyjwt 2.13.0
 # and 2.14.0 and none against 2.15.0, and tests/test_dependency_tooling.py
