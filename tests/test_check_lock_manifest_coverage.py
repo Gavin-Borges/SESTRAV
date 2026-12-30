@@ -706,7 +706,6 @@ def test_live_repo_discovery_reproduces_the_measured_manifest_set():
         "environments/requirements-ci.txt",
         "environments/requirements-pip-audit.txt",
         "environments/requirements-pip-bootstrap.txt",
-        "environments/requirements-sbom.txt",
         "environments/requirements-security.txt",
         "environments/requirements-semgrep.txt",
         "environments/requirements-lock.in",

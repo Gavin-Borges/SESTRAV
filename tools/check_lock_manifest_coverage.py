@@ -87,7 +87,7 @@ DEFAULT_LOCK = "environments/requirements.lock"
 #     environments/requirements-ci.txt
 #     environments/requirements-pip-audit.txt
 #     environments/requirements-pip-bootstrap.txt
-#     environments/requirements-sbom.txt
+#     environments/requirements-sbom.txt (removed from the repository 2026-12-30)
 #     environments/requirements-security.txt
 #     environments/requirements-semgrep.txt
 #     environments/requirements-lock.in

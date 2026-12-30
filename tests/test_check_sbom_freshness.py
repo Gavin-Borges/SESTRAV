@@ -1,13 +1,13 @@
 """Regression tests for tools/check_sbom_freshness.py.
 
 The gate this script backs closes a drift that went unnoticed for six weeks:
-`docs/sbom.json` and `docs/DEPENDENCY_LICENSES.md` are committed `pip-licenses` output
+`docs/sbom.json` and `docs/DEPENDENCY_LICENSES.md` are committed SBOM output
 that nothing regenerated or compared against the lockfiles, so 46 of the 124 packages
 they share with `environments/requirements.lock` had gone stale, four of them in the
 security-relevant direction.
 
 These exercise the parse/compare logic against fixtures rather than a live
-`pip-licenses` run, because the production lockfile is Linux-compiled and cannot be
+`tools/write_sbom.py` run, because the production lockfile is Linux-compiled and cannot be
 installed on a Windows dev box (`nvidia-cufile` ships no Windows wheel). The CI job is
 where the real generation happens; this file pins the comparison semantics.
 """
