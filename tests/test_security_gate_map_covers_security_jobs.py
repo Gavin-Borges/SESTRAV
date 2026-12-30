@@ -38,6 +38,7 @@ SECURITY_WORKFLOWS = (
     "lock_manifest_coverage.yml",
     "scorecard.yml",
     "dismissal_justifications_advisory.yml",
+    "advisory_watch.yml",
 )
 
 

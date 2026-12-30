@@ -75,3 +75,36 @@ package = "pillow"
 reason = "Same finding and same assessment as the environments/requirements.lock entry above; this lock pins pillow via matplotlib and streamlit, and the demo has no file or image input."
 register_entry = "Pillow: ImageMath integer divide and modulo trap on INT32_MIN / -1"
 lock = "environments/requirements-demo.txt"
+
+# The same advisory and the same decision under its GHSA id. tools/watch_upstream_advisories.py
+# reads Pillow's own repository advisory, and its first live run (2026-12-30 UTC) did not match
+# the CVE-keyed entries above, so the accepted row counted as a finding. pip-audit reports the
+# CVE id, so for these four the pip-audit gates print a notice that nothing matched. Remove
+# them together with the entries above.
+
+[[accepted]]
+id = "GHSA-rr9w-vmjp-9cg9"
+package = "pillow"
+reason = "CVE-2026-137940 under its GHSA id: the finding and the assessment recorded above for this lock, for the watch that reads repository advisories."
+register_entry = "Pillow: ImageMath integer divide and modulo trap on INT32_MIN / -1"
+
+[[accepted]]
+id = "GHSA-rr9w-vmjp-9cg9"
+package = "pillow"
+reason = "CVE-2026-137940 under its GHSA id: the finding and the assessment recorded above for this lock, for the watch that reads repository advisories."
+register_entry = "Pillow: ImageMath integer divide and modulo trap on INT32_MIN / -1"
+lock = "requirements.txt"
+
+[[accepted]]
+id = "GHSA-rr9w-vmjp-9cg9"
+package = "pillow"
+reason = "CVE-2026-137940 under its GHSA id: the finding and the assessment recorded above for this lock, for the watch that reads repository advisories."
+register_entry = "Pillow: ImageMath integer divide and modulo trap on INT32_MIN / -1"
+lock = "environments/requirements-api.txt"
+
+[[accepted]]
+id = "GHSA-rr9w-vmjp-9cg9"
+package = "pillow"
+reason = "CVE-2026-137940 under its GHSA id: the finding and the assessment recorded above for this lock, for the watch that reads repository advisories."
+register_entry = "Pillow: ImageMath integer divide and modulo trap on INT32_MIN / -1"
+lock = "environments/requirements-demo.txt"

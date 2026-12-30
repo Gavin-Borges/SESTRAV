@@ -567,18 +567,10 @@ jobs:
         # "is supposed to block a merge", which it cannot - `pip-audit` is not among
         # ruleset 16846770's required status checks, so a red job here does not gate
         # the merge button. That much still holds.
-        # Corrected again 2026-09-12: the list above read "five required status
-        # checks" and named only `test (3.13)`, `Require human review`, `check_dco`,
-        # `Cited commits resolve` and `Cited lines still hold their content`. The
-        # ruleset carries SEVEN; the two omitted are `CodeQL Static Analysis` and
-        # `Bandit Security Scan`. So the sentence that followed - "CodeQL is the only
-        # scanner that blocks" - was false in the direction of understating
-        # enforcement. CodeQL is the only scanner blocking via the ruleset's
-        # CODE-SCANNING rule, but Bandit blocks too, as a required STATUS CHECK whose
-        # context matches this file's own job name (the `bandit` job declares
-        # `name: Bandit Security Scan`). Failing the job is still the point:
-        # it is the visible, fail-closed signal. See SECURITY.md's CI gate map,
-        # which states the same distinction.
+        # Which of this file's jobs DO gate a merge has changed more than once, so it is
+        # not repeated here: SECURITY.md's CI gate map says, and gives the command that
+        # re-reads it. Failing the job is still the point: it is the visible,
+        # fail-closed signal.
         run: python tools/check_lockfile_advisories.py pip-audit-report.json
 
       - name: Write triage digest to run summary

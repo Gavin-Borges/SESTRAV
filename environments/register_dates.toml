@@ -1,0 +1,65 @@
+# When each entry of SECURITY.md's Risk-Acceptance Register is next due.
+#
+# tools/check_register_dates.py reads this daily (.github/workflows/advisory_watch.yml) and
+# fails once a `due` day is over, in UTC. Every register entry must appear exactly once:
+#   [[dated]]    register_entry, due (a bare TOML date), why
+#   [[undated]]  register_entry, why it has no date
+# `register_entry` is a literal substring of one line of the entry's opening text.
+#
+# When something falls due: do what `why` says, record it in the register, and only then
+# move the date. Moving a date without a dated note there defeats the check. An acceptance
+# in environments/accepted_advisories.toml must have a dated row.
+
+[[dated]]
+register_entry = "anyio runs a single `PathLike` command through the shell"
+due = 2027-01-05
+why = "Move the five locks to anyio 4.17.0 or later and mark the entry resolved."
+
+[[dated]]
+register_entry = "Pillow: ImageMath integer divide and modulo trap on INT32_MIN / -1"
+due = 2027-01-21
+why = "The acceptance ends. Move to a fixed Pillow, or take a new dated decision."
+
+[[undated]]
+register_entry = "websockets: unbounded empty fragments can exhaust process memory"
+why = "Resolved by version 2026-12-13. The uvicorn path it describes is open and unaccepted, with no release to move to; its own re-review triggers are events, not a day."
+
+[[undated]]
+register_entry = "Pillow 12.3.0 in the demo image"
+why = "Resolved 2026-10-22."
+
+[[undated]]
+register_entry = "CVE-2025-3000 (PyTorch JIT script memory corruption)"
+why = "Resolved 2026-08-05."
+
+[[undated]]
+register_entry = "Standing lesson from the entry above"
+why = "A note, not an acceptance."
+
+[[undated]]
+register_entry = "Semgrep `dangerous-subprocess-use-tainted-env-args`"
+why = "Accepted false positive; its re-review trigger is a code change, not a day."
+
+[[undated]]
+register_entry = "fastapi denial of service via quadratic processing of request parameters"
+why = "Resolved 2026-11-28."
+
+[[undated]]
+register_entry = "MCP SDK transport vulnerabilities"
+why = "Its re-review trigger is a dependency or transport change, not a day."
+
+[[undated]]
+register_entry = "Strict Warning Enforcement (`-W error` bypass)"
+why = "Its re-review trigger is a torch or torch-geometric upgrade, not a day."
+
+[[undated]]
+register_entry = "`environments/requirements.lock` is outside Dependabot's dependency graph"
+why = "Its re-review triggers are changes to the jobs and tools it names, not a day."
+
+[[undated]]
+register_entry = "The required Bandit check reads a project `.bandit` file"
+why = "Resolved: the Run Bandit step passes --ini /dev/null."
+
+[[undated]]
+register_entry = "No advisory signal for GitHub Actions pinned by commit SHA"
+why = "Resolved: .github/workflows/advisory_watch.yml checks the pinned actions daily."
