@@ -235,8 +235,7 @@ Notes:
     resolves. A command printed by --dry-run carries --default-index but not
     that environment.
   * Files without a `.in` source (requirements-ci-render.txt,
-    requirements-ci-torch-cpu.txt, requirements-sbom.txt,
-    requirements-pip-bootstrap.txt) are curated by hand
+    requirements-ci-torch-cpu.txt, requirements-pip-bootstrap.txt) are curated by hand
     with `pip download` + `pip hash` and are deliberately not managed here.
 
 The 'runtime' spec pins setuptools to 84.2.1 and the 'lock' spec floors it at

@@ -77,7 +77,7 @@ them, find the tier it belongs to.
 | 2. Environment lock (CVE floors) | `environments/requirements-lock.in` | `environments/requirements.lock` | `tools/update_dependencies.py` |
 | 2a. Container image locks (2) | `environments/requirements-api.in`, `-demo.in` | matching `.txt` | `tools/update_dependencies.py`, seeded from `requirements.txt` |
 | 3. CI tool environments (8) | `environments/requirements-ci*.in`, `-pip-audit.in`, `-security.in`, `-semgrep.in` | matching `.txt` | `tools/update_dependencies.py --ci-env <name>` |
-| 4. Hand-maintained hash locks (4) | none - the `.txt` *is* the source | `requirements-ci-render.txt`, `requirements-ci-torch-cpu.txt`, `requirements-sbom.txt`, `requirements-pip-bootstrap.txt` | by hand, following each file's own header |
+| 4. Hand-maintained hash locks (3) | none - the `.txt` *is* the source | `requirements-ci-render.txt`, `requirements-ci-torch-cpu.txt`, `requirements-pip-bootstrap.txt` | by hand, following each file's own header |
 | 5. Optional extras | `pyproject.toml` `[project.optional-dependencies]` | none - resolved at install time | edit by hand |
 | 6. Conda environment | `environment.yml` | none | edit by hand |
 
@@ -92,15 +92,13 @@ them, find the tier it belongs to.
    build on purpose**, so add the mapping in the same PR that adds the file.
 2. **Tier 4 files are deliberately not compiled**, for a different reason each:
    `requirements-ci-torch-cpu.txt` resolves against a non-default index
-   (`--index-url https://download.pytorch.org/whl/cpu`), `requirements-ci-render.txt`
-   is a closure pinned to a single platform (Linux x86_64 / Python 3.13), and
-   `requirements-sbom.txt` exists to back the fallback install in
-   `scripts/generate_sbom.sh`. Follow the header of the file you are changing -
-   three of the four record a `pip download` + `pip hash` recipe, while
+   (`--index-url https://download.pytorch.org/whl/cpu`), and `requirements-ci-render.txt`
+   is a closure pinned to a single platform (Linux x86_64 / Python 3.13).
+   Follow the header of the file you are changing -
+   two of the three record a `pip download` + `pip hash` recipe, while
    `requirements-ci-torch-cpu.txt` records its install flags and wheel provenance
-   instead. Do not convert any of them into a tier 1-3 pair. Note that neither
-   CI gate covers `requirements-sbom.txt`, so changes to it are reviewed by hand.
-   `requirements-pip-bootstrap.txt` (added 2026-09-06) is the fourth: it carries
+   instead. Do not convert any of them into a tier 1-3 pair.
+   `requirements-pip-bootstrap.txt` (added 2026-09-06) is the third: it carries
    the single `pip` pin that the three Docker images, `singularity.def` and
    `release.yml`'s pre-publish gate install first, and that every CI job taking
    setuptools from a lock as a constraints file installs before it, because pip

@@ -17,6 +17,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **The SBOM is written with the standard library, and pip-licenses is gone.**
+  GHSA-v5g4-rj82-j6hf (medium) covers the pinned pip-licenses 5.5.5, and its fixed release,
+  6.0.2, joins every license field a package declares, which put whole license texts in the
+  table. The new `tools/write_sbom.py` reads the same installed metadata, so pip-licenses,
+  prettytable and their lock `environments/requirements-sbom.txt` are removed. Its 132 rows
+  match the previous files in name and version, and in license for all but `mhcgnomes`,
+  which pastes the full Apache text into its license field and is now listed by that text's
+  first line; `docs/DEPENDENCY_LICENSES.md` therefore has one line per package.
 - **The demo lock moves pyarrow from 25.0.1 to 26.0.1, for a critical flaw in the Brotli
   decoder it bundles.** Dependabot alert #221 (critical, opened 2026-12-30 UTC) reports an
   out-of-bounds write in Brotli, "Node2Shell", against pyarrow in
@@ -33,10 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   GHSA-wr33-425q-xc9r (low) for filelock, and GHSA-2mhv-3mch-9wvq (low),
   GHSA-qj86-fwff-p8c8 and GHSA-v2qr-c7qm-5hwr (medium) for python-multipart. PyPI's feed
   listed none of them that day. filelock is in five locks and python-multipart in two;
-  floors in the `.in` files keep a recompile from undoing either. The same run also found
-  GHSA-v5g4-rj82-j6hf (medium) in pip-licenses 5.5.5, which only the `python-sbom` job
-  installs. It is not fixed here: 6.0.2 changes the license column and one version string,
-  so it needs the SBOM regenerated in a change of its own.
+  floors in the `.in` files keep a recompile from undoing either.
 - **The published SBOM now reports setuptools.** `pip-licenses` leaves out setuptools, pip
   and wheel unless `--with-system` is passed, so `docs/sbom.json` and
   `docs/DEPENDENCY_LICENSES.md` listed 131 packages and named setuptools nowhere, although

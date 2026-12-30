@@ -28,7 +28,8 @@ those globs is audited the moment it exists. On 2026-10-17 the globs reached 16 
 the 12 compiled outputs of check_lockfile_freshness.LOCKFILE_PAIRS (which equal
 update_dependencies.LOCK_SPECS' outputs) plus 4 hand-curated hashed files with no
 `.in` source (requirements-ci-render.txt, requirements-ci-torch-cpu.txt,
-requirements-pip-bootstrap.txt, requirements-sbom.txt). `.in` sources are not targets:
+requirements-pip-bootstrap.txt and requirements-sbom.txt, which was removed on
+2026-12-30). `.in` sources are not targets:
 they declare intent, not the artifacts anything installs. A lock outside those globs
 would be missed by both gates, so tests/test_audit_all_locks.py derives the population
 a second, independent way - tracked files whose own lines pin `name==version` with a

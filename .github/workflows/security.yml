@@ -584,7 +584,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   python-sbom:
-    name: Python SBOM (pip-licenses)
+    name: Python SBOM
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -598,11 +598,6 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install pip-licenses
-        # Hash-pinned (OpenSSF Scorecard Pinned-Dependencies). Regenerate with:
-        #   pip download pip-licenses==5.5.5 -d /tmp/sbom_pkgs && pip hash /tmp/sbom_pkgs/*.whl
-        run: pip install --require-hashes -r environments/requirements-sbom.txt
-
       - name: Install the lockfile's build backend (hash-checked)
         # Same reason and shape as the pip-audit job's step of this name. setuptools
         # is in the lock already, so the SBOM's package set does not change.
@@ -611,38 +606,22 @@ jobs:
           pip install --require-hashes --no-deps -c environments/requirements.lock setuptools
 
       - name: Install pinned dependencies for SBOM scan
-        # pip-licenses reports on installed packages; install the fully-pinned
+        # The SBOM lists installed packages; install the fully-pinned
         # lockfile so the SBOM covers the exact production dependency set.
         # --no-deps: trust the resolved set, do not re-resolve.
         # --no-build-isolation: build the lock's sdist against the setuptools above.
         # continue-on-error: some platform-specific wheels (CUDA, etc.) may be
-        # absent on this runner; pip-licenses will report on what installed.
+        # absent on this runner; the SBOM then lists what installed.
         continue-on-error: true
         run: pip install --require-hashes --no-deps --no-build-isolation -r environments/requirements.lock
 
       - name: Generate Python SBOM
-        # --ignore-packages excludes the SBOM tooling itself and the runner's own
-        # bootstrap. pip-licenses reports whatever is installed, and this job installs
-        # pip-licenses (plus prettytable/wcwidth from environments/requirements-sbom.txt)
-        # alongside the production lockfile; pip and wheel come preinstalled on the
-        # runner. None of the five is a production dependency - verified absent from
-        # environments/requirements.lock, which does pin setuptools, so setuptools is
-        # deliberately NOT excluded. Without this, the documented fix path (commit the
-        # generated artifact wholesale) would bake the SBOM tooling into the production
-        # SBOM, over-reporting the dependency set - the mirror of the under-reporting
-        # this job's freshness gate exists to catch.
-        run: |
-          # --with-system: without it pip-licenses drops setuptools, pip and wheel as
-          # "system" packages, whatever they are pinned at. environments/requirements.lock
-          # pins setuptools 84.2.1 behind a security floor (two advisories; see the floor's
-          # comment in environments/requirements-lock.in), and the committed SBOM listed it
-          # nowhere, so a reader of docs/sbom.json could not see which setuptools this
-          # project builds with. pip and wheel stay out through --ignore-packages: pip is
-          # the runner's own and the lock pins no wheel.
-          pip-licenses --format=json --output-file=sbom.json --with-system \
-            --ignore-packages pip-licenses prettytable wcwidth pip wheel
-          pip-licenses --format=markdown --output-file=DEPENDENCY_LICENSES.md --with-system \
-            --ignore-packages pip-licenses prettytable wcwidth pip wheel
+        # tools/write_sbom.py reads the installed distributions with the standard library
+        # (and packaging, which the lock pins), so nothing is installed here that is not
+        # in the lock. It leaves out pip and wheel: pip is the runner's own, and the lock
+        # pins neither. setuptools is listed, because the lock pins it behind a security
+        # floor and a reader of docs/sbom.json should see which one this project builds with.
+        run: python tools/write_sbom.py --json sbom.json --markdown DEPENDENCY_LICENSES.md
 
       - name: Upload SBOM artifact
         # Uploaded BEFORE the freshness gate below, and with `if: always()`, so the
@@ -661,7 +640,7 @@ jobs:
         # Guards the artifact the freshness gate below actually consumes, not the
         # installed environment that produced it. The lockfile install above is
         # continue-on-error, so a run in which it failed still reaches this point with
-        # pip-licenses reporting the SBOM tooling alone.
+        # little more than setuptools installed.
         #
         # Why that is not already caught: tools/check_sbom_freshness.py treats
         # "listed in the committed artifact but absent from this run" as a NOTICE, so a
@@ -676,9 +655,8 @@ jobs:
         # all-of, not the pip-audit job's any-of. `pip install --require-hashes
         # --no-deps` fails during collection or hash verification, before anything is
         # installed, so the environment is all-or-nothing and any-of buys nothing there.
-        # On the ARTIFACT the two differ, because pip-licenses output is filtered by
-        # --ignore-packages (currently pip-licenses, prettytable, wcwidth, pip, wheel -
-        # none of them a sentinel) and depends on each distribution's .dist-info being
+        # On the ARTIFACT the two differ, because the SBOM leaves out pip and wheel
+        # (neither is a sentinel) and depends on each distribution's .dist-info being
         # intact. all-of is what turns a sentinel silently dropping out of the SBOM into
         # a failure. If the lockfile ever stops pinning one of these three, update this
         # list in the same commit rather than weakening the check.
@@ -695,7 +673,7 @@ jobs:
               print(f"::error::generated sbom.json is not parseable: {exc}")
               sys.exit(1)
           if not isinstance(data, list) or not data:
-              print("::error::generated sbom.json is empty or not a JSON list - pip-licenses did not run")
+              print("::error::generated sbom.json is empty or not a JSON list - tools/write_sbom.py did not run")
               sys.exit(1)
           names = {
               str(row.get("Name", "")).strip().lower().replace("_", "-")
@@ -707,7 +685,7 @@ jobs:
               print(f"::error::generated sbom.json lists {len(data)} package(s) but is "
                     f"missing {missing} from the production sentinel set "
                     f"{list(SENTINELS)}. The lockfile install above is continue-on-error, "
-                    f"so a failed or truncated install yields a tooling-only SBOM that "
+                    f"so a failed or truncated install yields a near-empty SBOM that "
                     f"tools/check_sbom_freshness.py accepts as fresh.")
               sys.exit(1)
           print(f"SBOM production-set sentinel OK: {len(data)} packages, "
@@ -715,7 +693,8 @@ jobs:
           PY
 
       # Fail-closed freshness gate. docs/sbom.json and docs/DEPENDENCY_LICENSES.md are
-      # committed pip-licenses output, but nothing regenerated them on a schedule and
+      # committed tools/write_sbom.py output (pip-licenses output until 2026-12-30). They had
+      # drifted once: nothing regenerated them on a schedule and
       # nothing compared them against the lockfile, so they drifted silently: as of
       # 2026-08-05 they were last generated 2026-06-26 and 46 of the 124 packages they
       # share with environments/requirements.lock disagreed with it. Four disagreed in

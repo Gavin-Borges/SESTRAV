@@ -15,20 +15,11 @@ if command -v syft &> /dev/null; then
     syft dir:. -o spdx-json="$DOCS_DIR/sbom.json"
     echo "SPDX SBOM saved to $DOCS_DIR/sbom.json"
 else
-    echo "syft not found. Checking for pip-licenses..."
-    if pip show pip-licenses &> /dev/null; then
-        echo "Generating dependency inventory via pip-licenses..."
-        pip-licenses --format=json --output-file="$DOCS_DIR/sbom.json"
-        pip-licenses --format=markdown --output-file="$DOCS_DIR/DEPENDENCY_LICENSES.md"
-        echo "Dependency licenses saved to docs/sbom.json and docs/DEPENDENCY_LICENSES.md"
-    else
-        echo "Neither syft nor pip-licenses found. Attempting to install pip-licenses..."
-        SBOM_REQS="$(dirname "$0")/../environments/requirements-sbom.txt"
-        pip install --require-hashes -r "$SBOM_REQS"
-        pip-licenses --format=json --output-file="$DOCS_DIR/sbom.json"
-        pip-licenses --format=markdown --output-file="$DOCS_DIR/DEPENDENCY_LICENSES.md"
-        echo "Dependency licenses saved to docs/sbom.json and docs/DEPENDENCY_LICENSES.md"
-    fi
+    # Lists the environment of the `python` on PATH: install environments/requirements.lock
+    # into it first, or take the `python-sbom` artifact of the security workflow instead.
+    echo "syft not found. Listing the installed packages with tools/write_sbom.py..."
+    python "$(dirname "$0")/../tools/write_sbom.py" \
+        --json "$DOCS_DIR/sbom.json" --markdown "$DOCS_DIR/DEPENDENCY_LICENSES.md"
 fi
 
 echo "SBOM generation run complete."

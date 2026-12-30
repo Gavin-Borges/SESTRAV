@@ -149,10 +149,8 @@ pillow = "python-pillow/Pillow"  # Project-URL Changelog
 pip = "pypa/pip"  # Project-URL Source
 pip-api = "di/pip-api"  # Home-page
 pip-audit = "pypa/pip-audit"  # Project-URL Issues
-pip-licenses = "raimon49/pip-licenses"  # Project-URL homepage
 pip-requirements-parser = "nexB/pip-requirements-parser"  # Home-page
 platformdirs = "tox-dev/platformdirs"  # Project-URL Homepage
-prettytable = "prettytable/prettytable"  # Project-URL Changelog
 prompt-toolkit = "prompt-toolkit/python-prompt-toolkit"  # Project-URL Homepage
 # propcache: metadata also declares aio-libs/.github (Project-URL Code of Conduct) - not queried, see the header
 propcache = "aio-libs/propcache"  # Home-page

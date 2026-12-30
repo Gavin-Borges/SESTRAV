@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """Fail-closed check that the committed SBOM artifacts match a freshly generated one.
 
-`docs/sbom.json` and `docs/DEPENDENCY_LICENSES.md` are `pip-licenses` output committed
-into the repo. Nothing regenerated them on a schedule and nothing compared them against
+`docs/sbom.json` and `docs/DEPENDENCY_LICENSES.md` are `tools/write_sbom.py` output
+(`pip-licenses` output until 2026-12-30) committed into the repo. Nothing regenerated them on a schedule and nothing compared them against
 the lockfiles, so they drifted silently: as of 2026-08-05 they were last generated
 2026-06-26 and **46 of the 124 packages they share with `environments/requirements.lock`
 disagreed with it**. Four of those disagreed in the security-relevant direction - the
@@ -42,19 +42,19 @@ same regenerate-and-commit path - but it means this gate tracks the audited envi
 not the lockfile alone.
 
 Only the `Version` field is compared. Two reasons, the second stronger than the first:
-`pip-licenses` can reformat a license string between releases ("Apache-2.0" vs "Apache
-Software License"), which would be noise; and more importantly PyPI versions are immutable,
+a package can respell its license between fields ("Apache-2.0" vs "Apache Software
+License") with no change of terms, which would be noise; and more importantly PyPI versions are immutable,
 so a genuine relicensing always ships with a version bump, which trips the version check
 anyway - and the mandated fix (commit the regenerated file wholesale) refreshes the license
 column with it. The residual uncovered case is a license *metadata* correction published
 without a version change.
 
-Format note: this parses `pip-licenses` output, in either its JSON (a list of package
+Format note: this parses `tools/write_sbom.py` output, in either its JSON (a list of package
 objects) or markdown-table form. `scripts/generate_sbom.sh` has a `syft` branch that
 instead writes `docs/sbom.json` as SPDX-JSON - a JSON *object* - and does not write
 `DEPENDENCY_LICENSES.md` at all. Feeding that here exits 2 ("not a JSON list") rather
 than passing silently, which is the right failure direction, but it means the two
-regeneration paths are not interchangeable. Regenerate via the `pip-licenses` path, or
+regeneration paths are not interchangeable. Regenerate with `tools/write_sbom.py`, or
 via the `python-sbom` CI artifact, and treat that inconsistency as open.
 
 Usage:
@@ -62,7 +62,7 @@ Usage:
     python tools/check_sbom_freshness.py --generated fresh.md --committed docs/DEPENDENCY_LICENSES.md
 
 CI usage (see .github/workflows/security.yml, job `python-sbom`):
-    pip-licenses --format=json --output-file=sbom.json
+    python tools/write_sbom.py --json sbom.json --markdown DEPENDENCY_LICENSES.md
     python tools/check_sbom_freshness.py --generated sbom.json --committed docs/sbom.json
 """
 
@@ -79,7 +79,7 @@ _ROW_RE = re.compile(r"^\|\s*([A-Za-z0-9_.-]+)\s*\|\s*([0-9][^ |]*)\s*\|")
 
 
 class ArtifactError(RuntimeError):
-    """The artifact could not be parsed, or does not look like real pip-licenses output."""
+    """The artifact could not be parsed, or does not look like real SBOM output."""
 
 
 def normalize(name: str) -> str:
@@ -88,7 +88,7 @@ def normalize(name: str) -> str:
 
 
 def parse_artifact(text: str, path_hint: str) -> dict[str, str]:
-    """Parse a pip-licenses artifact (json or markdown) into {package: version}.
+    """Parse an SBOM artifact (json or markdown) into {package: version}.
 
     Raises ArtifactError on an empty or unparseable artifact. An empty artifact must
     never read as "nothing to compare, therefore fresh" - that would silently disable
@@ -110,7 +110,7 @@ def parse_artifact(text: str, path_hint: str) -> dict[str, str]:
             raise ArtifactError(f"{path_hint} is not valid JSON: {exc}") from exc
         if not isinstance(entries, list):
             raise ArtifactError(
-                f"{path_hint} is not a JSON list (pip-licenses --format=json emits a "
+                f"{path_hint} is not a JSON list (tools/write_sbom.py writes a "
                 f"list of package objects)"
             )
         for entry in entries:
@@ -198,10 +198,9 @@ def main(argv: list[str] | None = None) -> int:
 
     for pkg, committed_v, generated_v in drifted:
         # Deliberately says "the freshly generated artifact reports", not "the lockfile
-        # resolves". The generated set comes from pip-licenses run against an installed
-        # environment, which is seeded from the lockfile but is not identical to it - the
-        # SBOM tooling itself and anything the runner preinstalls also appear unless
-        # excluded. Naming the lockfile here would be a false attribution in a tool whose
+        # resolves". The generated set comes from listing an installed
+        # environment, which is seeded from the lockfile but is not identical to it:
+        # anything the runner preinstalls also appears unless excluded. Naming the lockfile here would be a false attribution in a tool whose
         # whole purpose is claim accuracy.
         print(
             f"::error::{args.committed} lists {pkg}=={committed_v} but the freshly "
@@ -229,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
         f"its sbom.json and DEPENDENCY_LICENSES.md over the copies in docs/. Do not "
         f"hand-edit individual rows - that fabricates freshness in an artifact "
         f"downstream tooling reads as authoritative. If you regenerate locally instead, "
-        f"use scripts/generate_sbom.sh with pip-licenses (its syft branch emits SPDX-JSON, "
+        f"use tools/write_sbom.py (the syft branch of scripts/generate_sbom.sh emits SPDX-JSON, "
         f"which is a different format this gate does not parse)."
     )
     return 1
