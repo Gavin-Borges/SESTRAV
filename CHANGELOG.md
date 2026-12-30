@@ -17,6 +17,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **The Risk-Acceptance Register records three acceptances that have ended.** The websockets
+  acceptance (GHSA-6m5v-9gmr-5665) lapsed on 2026-12-13 and is marked resolved by version;
+  the related uvicorn path it described stays open and is not accepted, re-measured
+  2026-12-30 with uvicorn 0.54.0 and 0.58.0. The acceptance of the missing advisory signal
+  for SHA-pinned GitHub Actions expired on 2026-12-18 with the gap still open. The anyio
+  acceptance (GHSA-g36m-r6gw-cj73) ended when anyio 4.17.0 shipped the fix on 2026-12-29;
+  the locks move to it in a separate change, due by 2027-01-05. The Pillow entry's date for
+  the `pillow>=13.0.0` floor is corrected to 2026-10-22, and
+  `environments/accepted_advisories.toml` no longer says it is empty or shows an example
+  `register_entry` that its own check would refuse.
+- **The documentation describes the merge rules in force since 2026-12-28.** `Protect Main
+  Branch` requires nineteen status checks instead of seven, has an empty bypass list and
+  allows squash merges only, and a second ruleset refuses direct updates of `main`.
+  `SECURITY.md` lists the nineteen and re-tiers its CI gate map; `CONTRIBUTING.md` now
+  points there instead of keeping a copy, and `README.md`, `ARCHITECTURE.md` and four files
+  under `docs/` no longer call required checks advisory.
 - **`POST /score` answers a malformed value with 422 instead of 500.** A lone surrogate
   escape, NaN or a deeply nested array in the body made FastAPI's default validation
   handler raise while it echoed the value back, so the client got 500 and the log a

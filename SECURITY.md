@@ -151,20 +151,34 @@ SESTRAV is designed as a standalone, offline bioinformatics pipeline.
 How findings from Dependabot, code scanning, and the CI security workflows are
 prioritized and acted on. The policy is deliberately **two-tiered**, but "blocking"
 here means one specific, verifiable thing: gating the merge button via the
-`Protect Main Branch` ruleset (id `16846770`) - its **seven** required status checks
-(`test (3.13)`, `Require human review`, `check_dco`, `Cited commits resolve`,
-`Cited lines still hold their content`, `Bandit Security Scan` and
-`CodeQL Static Analysis`) plus its code-scanning rule, which names `CodeQL`. A tool
-that is not on either of those two lists cannot block a merge, even if it fails its
-own CI job red.
+`Protect Main Branch` ruleset (id `16846770`) - its **nineteen** required status checks
+plus its code-scanning rule, which names `CodeQL`. A tool that is not on either of those
+two lists cannot block a merge, even if it fails its own CI job red. The nineteen, read
+from the live ruleset on 2026-12-30 (UTC) and last changed on 2026-12-28:
 
-**One of those seven is satisfied automatically for the maintainer, and this list
+- tests, typing and style: `test (3.13)`, `compat (3.11)`, `compat (3.12)`, `lint`,
+  `verify-benchmark (3.13)`
+- security: `Bandit Security Scan`, `CodeQL Static Analysis`, `Custom Secret Pattern Scan`,
+  `Semgrep Custom Rules (blocking)`, `Check for Paths and Credentials`,
+  `dependency-review`, `Locked packages are Dependabot-visible`
+- review and provenance: `Require human review`, `check_dco`
+- documentation and data: `Cited commits resolve`, `Cited lines still hold their content`,
+  `Recorded digests reproduce from Git`, `Published values keep their qualifiers`,
+  `Institution names are allowlisted`
+
+The ruleset's bypass list is empty, so while it stands no account can merge past a red
+required check. A second ruleset, `main-updates-pr-only` (id `30739730`, created 2026-12-28), refuses every
+update of `main`, and lets the repository admin role past it for pull requests only. The
+maintainer therefore ticks GitHub's bypass box to merge any pull request: that box lifts
+the second ruleset and not the first.
+
+**One of the nineteen is satisfied automatically for the maintainer, and this list
 alone would not tell you.** `Require human review` is a genuine required context, but
 `.github/workflows/pr-review-check.yml` returns success without any review when the
 pull request author is the repository owner, and the ruleset's
-`required_approving_review_count` is **0**, so nothing else supplies one.
-`require_code_owner_review` does not either: `.github/CODEOWNERS` is `* @Gavin-Borges`
-and GitHub does not let an author approve their own pull request.
+`required_approving_review_count` is **0**, so nothing else supplies one. Its
+`require_code_owner_review` is `false` (re-read 2026-12-30), so `.github/CODEOWNERS`
+does not either.
 
 This is a **declared accommodation, not a hole**, and the workflow says so in its own
 header: it enforces review for EXTERNAL contributors only, and records that it "does
@@ -195,8 +209,9 @@ status checks" and enumerated five, omitting `Bandit Security Scan` and
 `CodeQL Static Analysis`. That understated enforcement, and it contradicted this
 document's own CI gate map below, which was corrected on 2026-09-12 to record Bandit as
 blocking. Both statements were true of different dates and neither said so. **Do not
-quote this enumeration as current** - the count has already changed at least twice (five
-as of 2026-08-24, seven as of 2026-09-13). Re-measure instead:
+quote this enumeration as current** - the count has already changed at least three times
+(five as of 2026-08-24, seven as of 2026-09-13, nineteen as of 2026-12-28). Re-measure
+instead:
 
 ```bash
 gh api repos/Gavin-Borges/SESTRAV/rulesets/16846770 \
@@ -229,45 +244,44 @@ Every job in `security.yml`, `dependency-review.yml`, `pii_scan.yml`,
 (the job's `name:`, or its job id when it has none), followed by the two repository-level GitHub features that raise security
 alerts. A row is **Required** only when its context is one of ruleset 16846770's
 required status checks listed above, or when the ruleset's code-scanning rule names
-its tool; every other row is advisory. Of the seven required contexts, only
-`Bandit Security Scan` and `CodeQL Static Analysis` come from these seven workflows.
+its tool; every other row is advisory. Of the nineteen required contexts, the seven
+listed under "security" above come from these seven workflows.
 `tests/test_security_gate_map_covers_security_jobs.py` fails if a job in those seven
 workflows has no row here.
 
 | Check context (workflow, job id) | What it checks | Tier |
 | -------------------------------- | -------------- | ---- |
 | `Bandit Security Scan` (`security.yml`, `bandit`) | Python SAST, `-ll`: MEDIUM+ severity | **Required** - that exact context is among ruleset 16846770's required status checks, so a MEDIUM+ finding fails the job AND holds the merge button. Corrected 2026-09-12: this row read "Advisory - ... is not a required status check, so it does not gate the merge button", which the ruleset refutes; the error understated enforcement. **Gap recorded 2026-12-02, since closed:** a `.bandit` file added by a pull request could narrow the tests this job ran until the step began passing `--ini /dev/null`; see the Register entry on the required Bandit check, now marked resolved |
-| `Custom Secret Pattern Scan` (`security.yml`, `secret-pattern-scan`) | `scripts/check_secrets.py`, whose comments define the patterns exactly: an `=` or `:` assignment to a name carrying a credential-class keyword (`api_key`, `token`, `secret`, `password`, `passwd`, `pwd`, `credential` or `credentials`, `auth`, `private_key`) after any prefix and before only `_`- or `-`-separated suffixes, so `accessToken`, `dbpassword` and `AWS_SECRET_ACCESS_KEY` all qualify; the value must be quoted, except in `.yml`, `.yaml`, `.sh`, `.md`, `.txt`, `.cfg`, `.ini`, `.def`, `.qmd` and `Dockerfile*` files, dotenv files (`.env` and every `.env.<variant>`) and extensionless hooks under `scripts/hooks/`, where an unquoted value counts too, and in a file named `Makefile`, where an unquoted value counts only after one of Make's assignment operators (`=`, `:=`, `::=`, `?=`, `+=`, `!=`). **Corrected 2026-10-08:** this row said `.env`, `.cfg` and `.ini` sat in that bare-value list but were never opened, so tracked `pytest.ini` was not scanned. That stopped being true at `89112f3f`, which added all three to the separate suffix set that decides what is opened at all; `1c244738` then made every `.env.<variant>` name scannable, and `c59dab44` added `.def` and `.qmd` to the bare-value list. Measured 2026-10-08 by calling the script's own helpers: an unquoted high-entropy assignment in `.env`, `.env.production`, `app.cfg`, `setup.cfg` and `pytest.ini` is flagged by `scan_file` and reached by a tree walk, tracked `pytest.ini` is among the files a scan of this repository opens, and a `.toml` is opened but read for quoted values only. Beside that base pattern the script carries further shapes (type annotations, string prefixes, `os.getenv` defaults, Bearer headers, URL query strings and URL-embedded credentials among them), each described in its comments. A value one of those patterns captures is flagged when it has no whitespace, is longer than 8 characters and has Shannon entropy above 3.0; a known vendor token format (a PEM private-key header and GitHub, Slack and AWS key prefixes among them) is flagged on sight, whatever name it is assigned to. A file it cannot read, or a scan over fewer than 10 files, also fails | Advisory - no `continue-on-error`, so a finding fails the job red, but it is not a required status check. `scripts/hooks/pre-push` runs the same script locally. Added 2026-09-23: until then this job had no row in the map |
+| `Custom Secret Pattern Scan` (`security.yml`, `secret-pattern-scan`) | `scripts/check_secrets.py`, whose comments define the patterns exactly: an `=` or `:` assignment to a name carrying a credential-class keyword (`api_key`, `token`, `secret`, `password`, `passwd`, `pwd`, `credential` or `credentials`, `auth`, `private_key`) after any prefix and before only `_`- or `-`-separated suffixes, so `accessToken`, `dbpassword` and `AWS_SECRET_ACCESS_KEY` all qualify; the value must be quoted, except in `.yml`, `.yaml`, `.sh`, `.md`, `.txt`, `.cfg`, `.ini`, `.def`, `.qmd` and `Dockerfile*` files, dotenv files (`.env` and every `.env.<variant>`) and extensionless hooks under `scripts/hooks/`, where an unquoted value counts too, and in a file named `Makefile`, where an unquoted value counts only after one of Make's assignment operators (`=`, `:=`, `::=`, `?=`, `+=`, `!=`). **Corrected 2026-10-08:** this row said `.env`, `.cfg` and `.ini` sat in that bare-value list but were never opened, so tracked `pytest.ini` was not scanned. That stopped being true at `89112f3f`, which added all three to the separate suffix set that decides what is opened at all; `1c244738` then made every `.env.<variant>` name scannable, and `c59dab44` added `.def` and `.qmd` to the bare-value list. Measured 2026-10-08 by calling the script's own helpers: an unquoted high-entropy assignment in `.env`, `.env.production`, `app.cfg`, `setup.cfg` and `pytest.ini` is flagged by `scan_file` and reached by a tree walk, tracked `pytest.ini` is among the files a scan of this repository opens, and a `.toml` is opened but read for quoted values only. Beside that base pattern the script carries further shapes (type annotations, string prefixes, `os.getenv` defaults, Bearer headers, URL query strings and URL-embedded credentials among them), each described in its comments. A value one of those patterns captures is flagged when it has no whitespace, is longer than 8 characters and has Shannon entropy above 3.0; a known vendor token format (a PEM private-key header and GitHub, Slack and AWS key prefixes among them) is flagged on sight, whatever name it is assigned to. A file it cannot read, or a scan over fewer than 10 files, also fails | **Required** since 2026-12-28 (advisory before that) - a finding fails the job and holds the merge button. `scripts/hooks/pre-push` runs the same script locally. Added 2026-09-23: until then this job had no row in the map |
 | `CodeQL Static Analysis` (`security.yml`, `codeql`) | Deep SAST, `security-extended` query suite -> Security > Code scanning | **Required, twice** - the context is a required status check, and the ruleset's code-scanning rule names the `CodeQL` tool (`security_alerts_threshold: all`, `alerts_threshold: errors_and_warnings`) |
-| `Semgrep Custom Rules (blocking)` (`security.yml`, `semgrep-custom`, `semgrep-rules/`) | SESTRAV's own seven rules: the three ERROR rules in `sestrav-custom.yml` (unsafe `pickle.load`, raw `joblib.load` bypassing `load_verified_joblib`, `subprocess(..., shell=True)`) and the four recurring-defect rules in `sestrav-recurring.yml` | **Blocking at the job level** - no `continue-on-error`, so any finding fails the run. It does NOT hold the merge button: `Semgrep Custom Rules (blocking)` is not among the required status checks on `Protect Main Branch`, re-measured 2026-09-23 against the live ruleset, and promoting it is a separate repo-settings change. The paragraph below this table lists it among the advisory jobs that turn their own run red |
+| `Semgrep Custom Rules (blocking)` (`security.yml`, `semgrep-custom`, `semgrep-rules/`) | SESTRAV's own seven rules: the three ERROR rules in `sestrav-custom.yml` (unsafe `pickle.load`, raw `joblib.load` bypassing `load_verified_joblib`, `subprocess(..., shell=True)`) and the four recurring-defect rules in `sestrav-recurring.yml` | **Required** since 2026-12-28 - no `continue-on-error`, so any finding fails the job and holds the merge button. Until then it failed its own run without gating a merge |
 | `Semgrep Security Scan (advisory)` (`security.yml`, `semgrep`) | Registry `p/python` ruleset plus `semgrep-rules/` -> Security > Code scanning | Advisory - the scan step is `continue-on-error`, so a finding leaves this job green. It still surfaces in two places: as a code-scanning alert, and, on a pull request, in the `Semgrep OSS` check run from the `github-advanced-security` app, which a finding can turn red, as PR #418's did. That check run is not required, but it shares one check suite with the `CodeQL` check run, so a red run makes the suite conclude `failure`, and OpenSSF Scorecard's SAST check, which reads check suites rather than runs, then counts the commit as not SAST-scanned; the `semgrep-custom` job's comments in `security.yml` record this cost (code-scanning alert #87). The job does go red on a TOOLING failure: a missing or unparseable SARIF, or one carrying 0 rules, fails its assertion step, so a scan that never ran cannot upload a zero-result analysis |
 | `pip-audit Dependency Scan (advisory)` (`security.yml`, `pip-audit`; push to `main`, pull request, weekly) | CVEs in the installed `environments/requirements.lock` set, and in every tracked hash-pinned lock (`tools/audit_all_locks.py`), both audited against the OSV feed (`-s osv`) -> step log; plus a run-summary digest of the installed set from pip-audit's default PyPI feed | Advisory - the audit step itself is `continue-on-error`, but the `tools/check_lockfile_advisories.py` step after it is not, so an advisory against a package pinned in `environments/requirements.lock` fails the job red unless `environments/accepted_advisories.toml` accepts that exact (advisory, package) PAIR for that lock - `load_acceptances` keys on both, and an entry covers only the lock its optional `lock` field names, `environments/requirements.lock` when it names none - so an ID accepted for one package still fails when the same ID surfaces on a different pinned package, as does a tooling failure. Findings on packages the lock does not pin, such as the runner's own `pip`, are reported but never fail. The all-locks step judges every other tracked lock the same way, against the entries naming that lock; by owner ruling of 2026-10-17 it is `continue-on-error` until it has run green for one week, so its findings do not fail the job yet. It is not a required status check |
 | `Python SBOM (pip-licenses)` (`security.yml`, `python-sbom`) | Regenerates the dependency SBOM from the pinned lockfile and compares it with the committed `docs/sbom.json` and `docs/DEPENDENCY_LICENSES.md` | Advisory - fails red when either committed file is stale, or when the generated SBOM lacks any of its production sentinels (`numpy`, `pandas`, `scikit-learn`); not a required status check |
-| `dependency-review` (`dependency-review.yml`, `dependency-review`; pull requests only) | New deps introduced in a PR (`fail-on-severity: moderate`) | Advisory - fails its own CI job on a finding, but is not a required status check, so it does not gate the merge button. The job declares no `name:`, so its check context is its job id |
+| `dependency-review` (`dependency-review.yml`, `dependency-review`; pull requests only) | New deps introduced in a PR (`fail-on-severity: moderate`) | **Required** since 2026-12-28 (advisory before that) - a finding fails the job and holds the merge button. The job declares no `name:`, so its check context is its job id |
 | `Check lockfile freshness and hash pinning` (`dependency-lockfile-check.yml`, `lockfile-freshness`) | `tools/check_lockfile_freshness.py --check`: each `requirements*.in` pin is honoured by its compiled lockfile, and every compiled entry carries a `--hash=sha256:` pin; on a pull request authored by `dependabot[bot]`, also refuses any edit to `environments/requirements-ci-render.txt` | Advisory - red on a finding, but it runs only on pull requests that touch a file in its `paths:` filter, and it is not a required status check |
-| `Locked packages are Dependabot-visible` (`lock_manifest_coverage.yml`, `check_lock_manifest_coverage`) | `tools/check_lock_manifest_coverage.py`: every distribution pinned in `environments/requirements.lock` is declared in a manifest GitHub's dependency graph parses, so none is invisible to Dependabot alerts by name. It matches distribution names only and does not compare versions | Advisory - red on an uncovered distribution; not a required status check |
-| `Check for Paths and Credentials` and `Content Scan of Published Refs` (`pii_scan.yml`, `scan-leaks` and `scan-published-refs`) | Workstation absolute paths in ADDED lines only (`scan-leaks`: a pull request's diff against its base, or a push's last commit against its first parent), plus a grep of the whole checkout, `.git` and the workflow itself excluded, for the unfilled email-placeholder token that step names (`scan-leaks`'s placeholder step; the token is deliberately not spelled out here, since this file is inside the checkout it greps); and workstation paths plus AI-tooling filenames in the full content of the published refs the job fetches from the remote: `main`, `release/*` and every tag (`scan-published-refs`). **Corrected 2026-10-08:** this cell said both checks ran "over the tracked tree". Neither job scans a pull request's own tree for workstation paths or AI-tooling filenames: on a pull request `scan-published-refs` scans the published `main`, not the pull request's head (measured 2026-10-08 on a Dependabot pull request's run, which scanned `refs/scan/main` at the base commit and the two tags and nothing else), so in CI an AI-tooling filename a pull request adds is first flagged by the push to `main` that merges it | Advisory, and **split**: pushes to `main`/`release/**` and pull requests are ENFORCED (hard `exit 1`), while **tags are REPORTED only** - the ref loop passes `report`, which downgrades a finding to a `::warning`. That exemption is deliberate and commented in the workflow: a tag is immutable published provenance, so wiring it to `exit 1` would wedge the job red on history no push can change. Note the workflow has **no tag trigger at all**, so a tag is first examined on the next `main` push, pull request or weekly sweep. Neither of its jobs is a required status check, so even the enforced half cannot hold the merge button |
+| `Locked packages are Dependabot-visible` (`lock_manifest_coverage.yml`, `check_lock_manifest_coverage`) | `tools/check_lock_manifest_coverage.py`: every distribution pinned in `environments/requirements.lock` is declared in a manifest GitHub's dependency graph parses, so none is invisible to Dependabot alerts by name. It matches distribution names only and does not compare versions | **Required** since 2026-12-28 (advisory before that) - red on an uncovered distribution, which holds the merge button |
+| `Check for Paths and Credentials` and `Content Scan of Published Refs` (`pii_scan.yml`, `scan-leaks` and `scan-published-refs`) | Workstation absolute paths in ADDED lines only (`scan-leaks`: a pull request's diff against its base, or a push's last commit against its first parent), plus a grep of the whole checkout, `.git` and the workflow itself excluded, for the unfilled email-placeholder token that step names (`scan-leaks`'s placeholder step; the token is deliberately not spelled out here, since this file is inside the checkout it greps); and workstation paths plus AI-tooling filenames in the full content of the published refs the job fetches from the remote: `main`, `release/*` and every tag (`scan-published-refs`). **Corrected 2026-10-08:** this cell said both checks ran "over the tracked tree". Neither job scans a pull request's own tree for workstation paths or AI-tooling filenames: on a pull request `scan-published-refs` scans the published `main`, not the pull request's head (measured 2026-10-08 on a Dependabot pull request's run, which scanned `refs/scan/main` at the base commit and the two tags and nothing else), so in CI an AI-tooling filename a pull request adds is first flagged by the push to `main` that merges it | **`Check for Paths and Credentials` is required** since 2026-12-28, so its findings hold the merge button; `Content Scan of Published Refs` is advisory, because it judges refs that are already published. Its enforcement is **split**: pushes to `main`/`release/**` and pull requests are ENFORCED (hard `exit 1`), while **tags are REPORTED only** - the ref loop passes `report`, which downgrades a finding to a `::warning`. That exemption is deliberate and commented in the workflow: a tag is immutable published provenance, so wiring it to `exit 1` would wedge the job red on history no push can change. Note the workflow has **no tag trigger at all**, so a tag is first examined on the next `main` push, pull request or weekly sweep |
 | `Scorecard analysis` (`scorecard.yml`, `analysis`) | OpenSSF Scorecard supply-chain checks -> published score and Security > Code scanning | Advisory - it runs on push to `main` and weekly, never on a pull request, and the workflow sets no score threshold (its only action inputs are `results_file`, `results_format` and `publish_results`), so it cannot gate a merge |
 | `Report undocumented alert dismissals` (`dismissal_justifications_advisory.yml`, `dismissal-justifications`; weekly schedule only) | `tools/check_dismissal_justifications.py --branch main`: reports dismissed code-scanning alerts on `main` whose `dismissed_comment` is absent or blank, and warns on dismissed repo-level alerts, which OpenSSF Scorecard raises once per check | Advisory, and cannot turn red on a finding: its only trigger is a weekly `schedule` (cron `17 13 * * 1`, Mondays), so it never runs on a pull request or a push, and its report step is `continue-on-error: true`, so neither a finding nor a failed alert fetch fails the job |
 | Dependabot alerts (repository setting) | Known CVEs in dependencies -> Security > Dependabot | Advisory (triaged). Vulnerability alerts and Dependabot security updates were both enabled when re-measured 2026-09-23. It raises no alert for a GitHub Action pinned by commit SHA; see the Register entry on SHA-pinned actions |
-| GitHub secret scanning and push protection (repository settings) | Secrets in GitHub's provider patterns -> Security > Secret scanning; push protection rejects a push carrying one | Not a status check, so it never holds the merge button; push protection acts at push time instead. Re-measured 2026-09-23 from the repository's `security_and_analysis`: `secret_scanning` and `secret_scanning_push_protection` are `enabled`, while `secret_scanning_non_provider_patterns` and `secret_scanning_validity_checks` are `disabled`, so this layer does not look for generic credentials that follow no provider format. In CI those are left to the advisory `Custom Secret Pattern Scan` |
+| GitHub secret scanning and push protection (repository settings) | Secrets in GitHub's provider patterns -> Security > Secret scanning; push protection rejects a push carrying one | Not a status check, so it never holds the merge button; push protection acts at push time instead. Re-measured 2026-09-23 from the repository's `security_and_analysis`: `secret_scanning` and `secret_scanning_push_protection` are `enabled`, while `secret_scanning_non_provider_patterns` and `secret_scanning_validity_checks` are `disabled`, so this layer does not look for generic credentials that follow no provider format. In CI those are left to the required `Custom Secret Pattern Scan` |
 
 Advisory findings never block a merge on their own - none of them is a required status
 check or a code-scanning rule on `Protect Main Branch`. **Advisory does not mean never
 red.** These advisory jobs fail their own run on a finding:
-`Custom Secret Pattern Scan`, `Semgrep Custom Rules (blocking)`,
 `pip-audit Dependency Scan (advisory)` (on an unaccepted advisory against a package
-pinned in `environments/requirements.lock`), `Python SBOM (pip-licenses)` (on a stale committed SBOM), `dependency-review`,
-`Check lockfile freshness and hash pinning`, `Locked packages are Dependabot-visible`,
-`Check for Paths and Credentials` and `Content Scan of Published Refs` (tag findings in
-the latter are reported, not failed). The `Semgrep Security Scan (advisory)` job itself
+pinned in `environments/requirements.lock`), `Python SBOM (pip-licenses)` (on a stale committed SBOM),
+`Check lockfile freshness and hash pinning` and `Content Scan of Published Refs` (tag
+findings in the latter are reported, not failed). The `Semgrep Security Scan (advisory)` job itself
 goes red on a tooling failure only; its findings can instead turn the separate
 `Semgrep OSS` check run red on a pull request, as its row describes. That failure is
 visible in the run and in branch-status UI, but does not prevent the merge button from
 going green. **Corrected 2026-09-23:** this paragraph said "Three of them (Dependency
 Review, pip-audit and the Semgrep custom-rules job)", which the PII row above already
 contradicted, and the table had no row for `Custom Secret Pattern Scan`, the SBOM job,
-the two dependency-integrity jobs, Scorecard or secret scanning. The list above is
+the two dependency-integrity jobs, Scorecard or secret scanning. **Changed 2026-12-30:**
+five jobs left the list above because they became required on 2026-12-28. The list is
 enumerated rather than counted so that it can be checked against the table. Findings
 surface as **(a)** tracked, dismissable alerts in *Security > Code scanning* (CodeQL,
 Semgrep and Scorecard SARIF), **(b)** a red or markdown-annotated job run (any workflow
@@ -647,9 +661,37 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     the starlette 1.10.0 wheel, each matching its locked sha256, names `open_process` or
     `run_process`, so mcp 1.30.0's three remain the only such calls. This re-check moves
     no date: the acceptance, its triggers and the 2026-12-05 (UTC) re-review stand.
+  - **Re-reviewed on 2026-12-30 (UTC): a fix is released, so this acceptance has lapsed.**
+    This is 25 days after the 2026-12-05 date, and no weekly re-review is recorded in
+    between. anyio 4.17.0, uploaded to PyPI at 2026-12-29T22:16:40Z, is the first release
+    after 4.16.0. Its release notes list the fix (#1501), and it was measured on Python 3.13
+    on Linux: `run_process()` given one `pathlib.Path` whose name contained `; echo ...`
+    ran the injected command under 4.14.2, and raised `FileNotFoundError` without running
+    it under 4.17.0. The acceptance ran until such a release, so it ended with that upload.
+    The five locks above still pin 4.14.2. The lift is due by 2027-01-05 (UTC), the 7-day
+    High target counted from that release, in its own pull request; this entry is to be
+    marked resolved there. The finding is still not reachable as measured: the same six
+    packages require anyio (starlette is now 1.11.2 in all five locks; the rest are
+    unchanged), and mcp 1.30.0's three calls are still the only ones in their wheels. The
+    same release notes list a fix for `GHSA-rj4j-hmqp-rh3q`, a symlink race when a UNIX
+    socket is created with `local_mode`. Its advisory page could not be read for this
+    entry, so its severity is not recorded here; no tracked Python file and none of those
+    six wheels creates a UNIX listener or passes `local_mode`.
 
 - **websockets: unbounded empty fragments can exhaust process memory
-  (GHSA-6m5v-9gmr-5665):** Risk-accepted on 2026-11-28 (UTC) by maintainer
+  (GHSA-6m5v-9gmr-5665):** **RESOLVED BY VERSION 2026-12-13 (UTC) - no longer
+  risk-accepted. One related exposure stays open and is not accepted.** The acceptance
+  lapsed at 2026-12-13T13:42:23Z and was not renewed, as decided on 2026-12-02 (last item
+  of this entry), and `main` has pinned websockets 17.4, outside the advisory's range,
+  since #848. This note was due on 2026-12-13 and was added on 2026-12-30. **Still open:**
+  the uvicorn path described under Severity, which 17.4 does not bound. Re-measured on
+  2026-12-30 (UTC) with websockets 17.4, still its newest release: with uvicorn's
+  websockets-sansio protocol and a 1,024-byte message limit, one connection made the server
+  hold 200,001 empty fragments without being closed, under both uvicorn 0.54.0, the locked
+  version, and 0.58.0, the newest. So no version on PyPI closes it. Loopback-only
+  publication, described under Mitigation, is what limits it; do not publish the demo
+  beyond loopback. Apart from this note the entry is kept as written. Risk-accepted on
+  2026-11-28 (UTC) by maintainer
   decision, for loopback-only deployment of the demo, until 2026-12-13T13:42:23Z; it does
   NOT lapse when websockets 17.4 lands. Per the advisory, an attacker who can establish a
   WebSocket connection to a server can start a fragmented message and then send valid
@@ -940,7 +982,14 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     checking for a tracked `.bandit` or stops running in the required `test (3.13)` check.
 
 - **No advisory signal for GitHub Actions pinned by commit SHA (a detection gap in the
-  alerting surface, with one case already found):** Written on 2026-12-02 (UTC) in a
+  alerting surface, with one case already found):** **EXPIRED 2026-12-18 (UTC) - no longer
+  risk-accepted, and the gap is still open.** Neither lapse condition was met by a fix: as
+  of 2026-12-30 (UTC) no scheduled job on `main` checks the pinned actions against
+  published advisories. `tools/watch_upstream_advisories.py` reads Python package pins, not
+  `uses:` lines, and no workflow runs it. The acceptance was not renewed. The Fix item
+  below is still the plan. The manual check of 2026-12-02 was not repeated for this note,
+  which was due on 2026-12-18 and was added on 2026-12-30. Apart from it the entry is kept
+  as written. Written on 2026-12-02 (UTC) in a
   documentation pull request whose route the maintainer ruled that day; the acceptance takes
   effect when the maintainer merges that pull request, and runs until a scheduled job on
   `main` checks every pinned action against published advisories, or until 2026-12-18 (UTC),
@@ -1040,7 +1089,8 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     `environments/requirements-demo.txt`; no other tracked lock pins pillow. Every pin is
     transitive: the locks record it as required by `matplotlib`, the demo lock by
     `matplotlib` and `streamlit`, and `environments/requirements-lock.in:75` carries the
-    `pillow>=13.0.0` floor raised on 2026-10-19 for the nine advisories 13.0.0 fixed.
+    `pillow>=13.0.0` floor raised on 2026-10-22 (UTC) for the nine advisories 13.0.0 fixed
+    (corrected 2026-12-30: this read 2026-10-19).
   - **Severity:** Medium (CVSS 4.0 base 5.7,
     `CVSS:4.0/AV:L/AC:H/AT:P/PR:N/UI:P/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N`; GitHub's advisory
     database labels it Moderate), CWE-190. The vector is local, needs user interaction, and

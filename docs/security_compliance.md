@@ -137,7 +137,8 @@ rule names `CodeQL` only, so they never gated a merge. (List re-read from the li
 > The load-bearing claim of the paragraph above is unaffected and still holds: `Semgrep OSS` is
 > still not a required check, so the alerts discussed here still never gated a merge. Only the
 > parenthetical enumeration has gone stale. `SECURITY.md` carries the current list and the command
-> to re-measure it.
+> to re-measure it. (Re-read 2026-12-30: the ruleset has required nineteen checks since 2026-12-28,
+> and `Semgrep OSS` is still not one of them.)
 
 **Fixed at the root 2026-08-17 rather than dismissed.** `security.yml` now carries a
 `Drop nosemgrep-suppressed results from the SARIF` step between the scan and the upload, which

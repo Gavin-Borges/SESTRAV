@@ -64,19 +64,25 @@ re-read 2026-08-24, when the fifth required status check was found missing from 
 it was added to the ruleset 2026-08-22T19:14:42-04:00, 2h06m after the commit that wrote this
 section and 2h27m after that commit was authored, so the list was accurate when written and
 stale thereafter; the sixth and seventh required status checks were re-read from the live API
-on 2026-09-13 and appended, see the correction note below the list):
+on 2026-09-13 and appended, see the correction note below the list; bypass actors, review
+settings and the check count re-read 2026-12-30, after the ruleset changed on 2026-12-28):
 - **ID / Name:** `16846770` / `Protect Main Branch`
 - **Target:** `refs/heads/main`
 - **Enforcement:** Active
-- **Bypass Actors:** the **repository-admin role** (`actor_type: RepositoryRole`,
-  `actor_id: 5`, Always bypass), not a named user account
+- **Bypass Actors:** none since 2026-12-28. Until then the **repository-admin role**
+  (`actor_type: RepositoryRole`, `actor_id: 5`, Always bypass) was on the list. That role
+  now bypasses only the second ruleset, `main-updates-pr-only` (id `30739730`), and for
+  pull requests only
 - **Branch rules:**
   - ☑ Restrict deletions
   - ☑ Block force pushes
   - ☑ Require a pull request before merging (approvals count: 0 to allow solo-project self-approval bypass)
     - ☑ Dismiss stale pull request approvals when new commits are pushed
-    - ☑ Require review from Code Owners
+    - ☐ Require review from Code Owners (off when re-read 2026-12-30)
     - ☑ Require an additional approval for unattributed changes
+    - ☑ Require conversation resolution before merging
+    - ☑ Allowed merge methods: squash only
+  - ☑ Restrict creations, require signed commits, require linear history
   - ☑ Require status checks to pass before merging (strict policy: branch must be up-to-date)
     - Required status check: `test (3.13)`
     - Required status check: `Require human review`
@@ -85,17 +91,16 @@ on 2026-09-13 and appended, see the correction note below the list):
     - Required status check: `Cited lines still hold their content`
     - Required status check: `Bandit Security Scan`
     - Required status check: `CodeQL Static Analysis`
+    - Twelve more since 2026-12-28, nineteen in all; `SECURITY.md` lists them
   - ☑ **Require code scanning results: `CodeQL`**, `security_alerts_threshold: all`,
     `alerts_threshold: errors_and_warnings`. This is what makes CodeQL a merge blocker
-    for any alert a pull request introduces, as distinct from the semgrep and
-    dependency-review jobs, which fail their own CI job but are not required checks and
-    so do not gate the merge button. Bandit is not in that group: it gates as a required
-    STATUS CHECK, whose context matches the `bandit` job's own `name:`. See `SECURITY.md`'s
-    CI gate map.
+    for any alert a pull request introduces. Bandit, and since 2026-12-28 the custom
+    Semgrep and dependency-review jobs, gate as required STATUS CHECKS instead, each by a
+    context that matches the job's own `name:` or job id. See `SECURITY.md`'s CI gate map.
 
 **Corrected 2026-09-13.** The enumeration above listed five required status checks, and the
 paragraph beneath it named Bandit among the jobs that "are not required checks and so do not
-gate the merge button". Both were false. Ruleset `16846770` requires SEVEN status checks, and
+gate the merge button". Both were false. Ruleset `16846770` then required SEVEN status checks, and
 `Bandit Security Scan` and `CodeQL Static Analysis` are two of them, so a red Bandit run does
 block the merge button. The error was in the direction of understating enforcement. Do not
 trust the list above as durable; re-measure it, which is the only binding source:
@@ -119,7 +124,7 @@ under stays pending forever, which blocks merges rather than protecting them.
 
 The PR review workflow (`pr-review-check.yml`) is active and has been added as a required status check (`Require human review`) in the branch ruleset. This ensures:
 - If you (the repository owner) open the PR, the workflow automatically passes (bypassing approval requirements) for frictionless self-merging.
-- If an external contributor opens a PR, the workflow requires at least 1 approving review before it passes. It counts reviews whose state is `APPROVED` only when the reviewer's author association is listed by `TRUSTED_ASSOCIATIONS`; it does not itself test code ownership. The code-owner requirement is enforced separately, by ruleset `16846770`'s `require_code_owner_review: true`, which applies independently of that ruleset's `required_approving_review_count: 0`.
+- If an external contributor opens a PR, the workflow requires at least 1 approving review before it passes. It counts reviews whose state is `APPROVED` only when the reviewer's author association is listed by `TRUSTED_ASSOCIATIONS`; it does not itself test code ownership. Ruleset `16846770` no longer requires a code-owner review: its `require_code_owner_review` read `false` on 2026-12-30, and was `true` when this was first written.
 
 **Scorecard does NOT read this as a review constraint, and the earlier claim that it
 "successfully detects" one is retracted.** Measured 2026-08-23 at commit 36e3d8d
