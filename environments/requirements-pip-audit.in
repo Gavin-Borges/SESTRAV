@@ -15,7 +15,12 @@ msgpack>=1.2.4
 # filelock: the advisories described in environments/requirements-lock.in,
 # fixed in 4.3.0. Pulled in by cachecontrol's filecache extra, which pip-audit
 # uses for its HTTP cache.
-filelock>=4.3.0
+# filelock: GHSA-57mj-2m8m-5rrq, GHSA-fc9f-wpf7-548x and GHSA-wr33-425q-xc9r (all low,
+# published 2026-12-10), fixed in 4.4.2, 4.3.3 and 4.4.2. PyPI's vulnerability feed
+# reported none of them against 4.3.0 on 2026-12-30, so neither pip-audit nor Dependabot
+# saw them; the daily advisory watch did. 4.4.2 is the floor that clears all three.
+# EXIT CONDITION: keep the floor; it only records why 4.3.0 may not come back.
+filelock>=4.4.2
 # platformdirs: the advisories counted in environments/requirements-lock.in,
 # fixed in 4.14.8. Pulled in by pip-audit.
 platformdirs>=4.14.8

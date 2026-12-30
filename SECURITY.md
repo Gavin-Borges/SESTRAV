@@ -631,8 +631,23 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     server transport is added to the codebase.
 
 - **anyio runs a single `PathLike` command through the shell (GHSA-g36m-r6gw-cj73):**
-  Risk-accepted on 2026-11-21 (UTC) by maintainer decision, until anyio publishes a release
-  that fixes it. Per the advisory, `anyio.run_process()` and `anyio.open_process()` turn a
+  **RESOLVED BY VERSION 2026-12-30 (UTC) - no longer risk-accepted.** The change that adds
+  this note moves `requirements.txt`, `environments/requirements.lock`,
+  `environments/requirements-api.txt`, `environments/requirements-demo.txt` and
+  `environments/requirements-semgrep.txt` from anyio 4.14.2 to 4.17.0, which the advisory's
+  affected range (`>= 4.5.0, <= 4.16.0`) excludes. anyio 4.17.0 was uploaded to PyPI at
+  2026-12-29T22:16:40Z, within the 7-day High target that release started, and its release
+  notes list the fix (#1501). Measured on Python 3.13 on Linux before the lift:
+  `anyio.run_process()` given one `pathlib.Path` whose name carried `; echo ...` ran the
+  injected command under 4.14.2 and raised `FileNotFoundError` without running it under
+  4.17.0. Only anyio moved: `python tools/update_dependencies.py --target anyio` changed
+  that one pin and its hashes in those five locks and nothing else. PyPI's attestations
+  record both 4.17.0 files as published by agronholm/anyio's own `publish.yml` workflow.
+  The same release also lists `GHSA-rj4j-hmqp-rh3q` (a symlink race when a UNIX socket is
+  created with `local_mode`), which no tracked file and none of the six packages requiring
+  anyio exercises. 4.17.0 drops Python 3.10, which `requires-python = ">=3.11"` already
+  excludes. Apart from this note the entry is kept as written. Risk-accepted on 2026-11-21
+  (UTC) by maintainer decision, until anyio publishes a release that fixes it. Per the advisory, `anyio.run_process()` and `anyio.open_process()` turn a
   command given as one `os.PathLike` into a string and run it through the shell, so an
   untrusted component of that path is command injection; a command given as an argument
   sequence is executed directly.

@@ -67,7 +67,7 @@
   {
     "License": "MIT",
     "Name": "anyio",
-    "Version": "4.14.2"
+    "Version": "4.17.0"
   },
   {
     "License": "MIT License",
@@ -172,7 +172,7 @@
   {
     "License": "MIT",
     "Name": "filelock",
-    "Version": "4.3.0"
+    "Version": "4.7.0"
   },
   {
     "License": "MIT",
@@ -483,6 +483,11 @@
     "License": "BSD License",
     "Name": "scipy",
     "Version": "1.17.1"
+  },
+  {
+    "License": "MIT",
+    "Name": "setuptools",
+    "Version": "84.2.1"
   },
   {
     "License": "MIT License",

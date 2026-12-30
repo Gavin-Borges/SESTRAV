@@ -17,6 +17,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **The demo lock moves pyarrow from 25.0.1 to 26.0.1, for a critical flaw in the Brotli
+  decoder it bundles.** Dependabot alert #221 (critical, opened 2026-12-30 UTC) reports an
+  out-of-bounds write in Brotli, "Node2Shell", against pyarrow in
+  `environments/requirements-demo.txt`, the only lock that pins it; Brotli itself is a line
+  in no lock. The all-locks step of the `pip-audit` job reported the same pin that day as
+  PYSEC-2026-4322, fixed in 26.0.1, but that step does not fail the job. pyarrow arrives
+  through streamlit 1.66.1, which requires `pyarrow!=25.0.0,<27,>=10.0.1`, so the new floor
+  `pyarrow>=26.0.1` in `environments/requirements-demo.in` resolves to 26.0.1. Scorecard's
+  `Vulnerabilities` alert (#15) listed two advisories on that commit, a Brotli one and the
+  accepted Pillow one, so it can improve but stays open until Pillow ships a fix.
+- **The locks move filelock from 4.3.0 to 4.7.0 and python-multipart from 0.0.32 to
+  0.0.37.** The new advisory watch found six advisories against the old pins on its first
+  live run (2026-12-30 UTC): GHSA-57mj-2m8m-5rrq, GHSA-fc9f-wpf7-548x and
+  GHSA-wr33-425q-xc9r (low) for filelock, and GHSA-2mhv-3mch-9wvq (low),
+  GHSA-qj86-fwff-p8c8 and GHSA-v2qr-c7qm-5hwr (medium) for python-multipart. PyPI's feed
+  listed none of them that day. filelock is in five locks and python-multipart in two;
+  floors in the `.in` files keep a recompile from undoing either. The same run also found
+  GHSA-v5g4-rj82-j6hf (medium) in pip-licenses 5.5.5, which only the `python-sbom` job
+  installs. It is not fixed here: 6.0.2 changes the license column and one version string,
+  so it needs the SBOM regenerated in a change of its own.
+- **The published SBOM now reports setuptools.** `pip-licenses` leaves out setuptools, pip
+  and wheel unless `--with-system` is passed, so `docs/sbom.json` and
+  `docs/DEPENDENCY_LICENSES.md` listed 131 packages and named setuptools nowhere, although
+  `environments/requirements.lock` pins setuptools 84.2.1 behind a security floor raised for
+  GHSA-h35f-9h28-mq5c and GHSA-xmj3-9gf7-h52w. A supply-chain artifact that omits a package
+  floored for advisories understates the project's posture to anyone reading it. The
+  `python-sbom` job passes `--with-system` and both committed artifacts gain the row;
+  measured with the pinned pip-licenses 5.5.5 against setuptools 84.2.1, which it reports as
+  `MIT`. pip and wheel stay out through `--ignore-packages`.
+- **The locks move anyio from 4.14.2 to 4.17.0, closing GHSA-g36m-r6gw-cj73.** The advisory
+  (High, CVSS 3.1 7.5, published 2026-11-19) covers `>= 4.5.0, <= 4.16.0`: a `command` given
+  to `run_process()` or `open_process()` as one `os.PathLike` was run through the shell, so
+  an untrusted component of that path was command injection. anyio 4.17.0, uploaded
+  2026-12-29T22:16:40Z, is the first release outside that range and its notes list the fix
+  (#1501); measured on Python 3.13 on Linux, a crafted path ran the injected command under
+  4.14.2 and raised `FileNotFoundError` under 4.17.0. The risk acceptance recorded in
+  SECURITY.md since 2026-11-21 rested on no tracked code calling anyio and no package in
+  these locks passing a single path, which still held; this lift ends it, inside the 7-day
+  High target from the release. `python tools/update_dependencies.py --target anyio` moved
+  that one pin in `requirements.txt`, `environments/requirements.lock`,
+  `environments/requirements-api.txt`, `environments/requirements-demo.txt` and
+  `environments/requirements-semgrep.txt`, and changed nothing else.
 - **A daily job asks for the advisories nothing else here reports.**
   `.github/workflows/advisory_watch.yml` runs three checks, none of them a required status
   check. `tools/watch_upstream_advisories.py`, until now run by hand, lists each pinned

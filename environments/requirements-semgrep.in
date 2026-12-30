@@ -36,3 +36,10 @@ python-dotenv>=1.2.5
 # environments/semgrep-overrides.txt instead, which
 # tools/update_dependencies.py passes as --overrides; that file records each
 # advisory and an exit condition for each package group.
+
+# python-multipart: GHSA-2mhv-3mch-9wvq (low), GHSA-qj86-fwff-p8c8 and GHSA-v2qr-c7qm-5hwr
+# (medium), published 2026-12-17; the last is fixed in 0.0.36, the others in 0.0.35. PyPI's
+# feed reported none against 0.0.32 on 2026-12-30. It arrives here transitively (starlette
+# and streamlit), so this floor is what keeps a recompile from walking it back.
+# EXIT CONDITION: drop the floor once every package here requires python-multipart>=0.0.36.
+python-multipart>=0.0.36
