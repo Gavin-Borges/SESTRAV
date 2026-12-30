@@ -264,8 +264,8 @@ workflows has no row here.
 | `Check for Paths and Credentials` and `Content Scan of Published Refs` (`pii_scan.yml`, `scan-leaks` and `scan-published-refs`) | Workstation absolute paths in ADDED lines only (`scan-leaks`: a pull request's diff against its base, or a push's last commit against its first parent), plus a grep of the whole checkout, `.git` and the workflow itself excluded, for the unfilled email-placeholder token that step names (`scan-leaks`'s placeholder step; the token is deliberately not spelled out here, since this file is inside the checkout it greps); and workstation paths plus AI-tooling filenames in the full content of the published refs the job fetches from the remote: `main`, `release/*` and every tag (`scan-published-refs`). **Corrected 2026-10-08:** this cell said both checks ran "over the tracked tree". Neither job scans a pull request's own tree for workstation paths or AI-tooling filenames: on a pull request `scan-published-refs` scans the published `main`, not the pull request's head (measured 2026-10-08 on a Dependabot pull request's run, which scanned `refs/scan/main` at the base commit and the two tags and nothing else), so in CI an AI-tooling filename a pull request adds is first flagged by the push to `main` that merges it | **`Check for Paths and Credentials` is required** since 2026-12-28, so its findings hold the merge button; `Content Scan of Published Refs` is advisory, because it judges refs that are already published. Its enforcement is **split**: pushes to `main`/`release/**` and pull requests are ENFORCED (hard `exit 1`), while **tags are REPORTED only** - the ref loop passes `report`, which downgrades a finding to a `::warning`. That exemption is deliberate and commented in the workflow: a tag is immutable published provenance, so wiring it to `exit 1` would wedge the job red on history no push can change. Note the workflow has **no tag trigger at all**, so a tag is first examined on the next `main` push, pull request or weekly sweep |
 | `Scorecard analysis` (`scorecard.yml`, `analysis`) | OpenSSF Scorecard supply-chain checks -> published score and Security > Code scanning | Advisory - it runs on push to `main` and weekly, never on a pull request, and the workflow sets no score threshold (its only action inputs are `results_file`, `results_format` and `publish_results`), so it cannot gate a merge |
 | `Report undocumented alert dismissals` (`dismissal_justifications_advisory.yml`, `dismissal-justifications`; weekly schedule only) | `tools/check_dismissal_justifications.py --branch main`: reports dismissed code-scanning alerts on `main` whose `dismissed_comment` is absent or blank, and warns on dismissed repo-level alerts, which OpenSSF Scorecard raises once per check | Advisory, and cannot turn red on a finding: its only trigger is a weekly `schedule` (cron `17 13 * * 1`, Mondays), so it never runs on a pull request or a push, and its report step is `continue-on-error: true`, so neither a finding nor a failed alert fetch fails the job |
-| `Upstream advisories for pinned packages` (`advisory_watch.yml`, `packages`; daily, and on pull requests that touch the watch) | `tools/watch_upstream_advisories.py --feed`: every advisory published in the own repository of a package any tracked lock pins, including ones GitHub's database, Dependabot and pip-audit do not carry. Packages with no known GitHub repository are printed as not covered | Advisory - red on an unaccepted advisory, on one it cannot classify, and when any listing could not be read. Deliberately not required: an advisory published today would hold every unrelated pull request |
-| `Advisories for pinned actions` (`advisory_watch.yml`, `actions`; same triggers) | `tools/watch_action_advisories.py`: advisories, in each action's own repository and in GitHub's database, against every action pinned by commit SHA, using the version in the pin's comment | Advisory - red on a finding, on a `uses:` line it cannot read, and when a listing could not be read |
+| `Upstream advisories for pinned packages` (`advisory_watch.yml`, `packages`; daily, and on pull requests that touch the watch or a lock) | `tools/watch_upstream_advisories.py --feed`: every advisory published in the own repository of a package any tracked lock pins, including ones GitHub's database, Dependabot and pip-audit do not carry. Packages with no known GitHub repository are printed as not covered | Advisory - red on an unaccepted advisory, on one it cannot classify, and when any listing could not be read, unless `environments/acknowledged_advisory_rows.toml` already records the row (see below). Deliberately not required: an advisory published today would hold every unrelated pull request |
+| `Advisories for pinned actions` (`advisory_watch.yml`, `actions`; same triggers) | `tools/watch_action_advisories.py`: advisories, in each action's own repository and in GitHub's database, against every action pinned by commit SHA, using the version in the pin's comment | Advisory - red on a finding, on a `uses:` line it cannot read, on a database entry that names no action, and when a listing could not be read, unless the row is already recorded as above |
 | `Risk register dates` (`advisory_watch.yml`, `register-dates`; same triggers) | `tools/check_register_dates.py`: whether a due day in `environments/register_dates.toml` has passed, and whether every register entry below has a row there | Advisory - red once a date is over |
 | Dependabot alerts (repository setting) | Known CVEs in dependencies -> Security > Dependabot | Advisory (triaged). Vulnerability alerts and Dependabot security updates were both enabled when re-measured 2026-09-23. It raises no alert for a GitHub Action pinned by commit SHA; see the Register entry on SHA-pinned actions |
 | GitHub secret scanning and push protection (repository settings) | Secrets in GitHub's provider patterns -> Security > Secret scanning; push protection rejects a push carrying one | Not a status check, so it never holds the merge button; push protection acts at push time instead. Re-measured 2026-09-23 from the repository's `security_and_analysis`: `secret_scanning` and `secret_scanning_push_protection` are `enabled`, while `secret_scanning_non_provider_patterns` and `secret_scanning_validity_checks` are `disabled`, so this layer does not look for generic credentials that follow no provider format. In CI those are left to the required `Custom Secret Pattern Scan` |
@@ -322,6 +322,32 @@ SESTRAV's offline model, etc.):
    the audit trail.
 
 ---
+
+### Rows the advisory watch cannot decide
+
+Some repository advisories cannot be compared with a pin by any tool. GitPython's
+GHSA-3f7w-8rr8-f37f gives `<= 3.1.57` as its patched version, which is a range; Pillow's
+GHSA-cfh3-3jmp-rvhc gives `Pillow 12.1.1`; ipython's GHSA-pq7m-3gw7-gq5x gives its range
+as a sentence. The first live run reported ten such rows, seven for packages and three for
+actions. This repository cannot correct upstream's text, so each recurs on every run while
+the pin stays where it is, and a job that is always red is soon read by nobody.
+
+`environments/acknowledged_advisory_rows.toml` records each such row with the job that
+reports it, the version it was read at and what was checked, and
+`tools/triage_watch_report.py` fails a job on any finding that file does not name. Three
+rules keep the file from silencing the watch:
+
+- A row is matched on the advisory, the package **and the pinned version**, so moving the
+  pin re-opens it.
+- An entry that matches no row in its own job's report fails that job, so an entry that no
+  longer applies is noticed.
+- An `IN_RANGE` row - an advisory whose range covers the pin - is refused. For a package it
+  is cleared by moving the pin or by a dated decision in
+  `environments/accepted_advisories.toml` and the register below; for an action, by moving
+  the pin.
+
+An entry here is not a risk acceptance. It says that upstream's text could not be read by a
+tool, that a person read it, and why the pin is outside what it describes.
 
 ## Risk-Acceptance Register & Upstream Mitigations
 

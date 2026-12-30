@@ -8,13 +8,19 @@ name: Advisory Watch
 #     on those;
 #   - has a date in SECURITY.md's Risk-Acceptance Register passed? Two had.
 #
-# There is no continue-on-error: each tool exits 1 on a finding and 2 when it could not
-# certify, and both turn the job red. A red scheduled run is the signal, so none of these
-# is meant to become a required status check: an advisory published today would then hold
-# every unrelated pull request.
+# Each tool exits 1 on a finding and 2 when it could not certify. Neither is swallowed:
+# the two advisory jobs hand their report to tools/triage_watch_report.py, which fails on
+# a row nobody has read yet and passes a row recorded in
+# environments/acknowledged_advisory_rows.toml, so the job is red only for something new.
+# Without that, both would be red for ever: some advisories give a range or a patched version
+# that no tool can compare with a pin (`<= 3.1.57`, `Pillow 12.1.1`), and this repository
+# cannot correct upstream's text.
 #
-# The pull_request trigger is path-scoped to this watch's own files, so a change to it is
-# exercised against the live advisory pages before it merges.
+# None of these is meant to become a required status check: an advisory published today
+# would then hold every unrelated pull request.
+#
+# The pull_request trigger is path-scoped to this watch's own files and to the locks, so a
+# change to either is exercised against the live advisory pages before it merges.
 
 on:
   schedule:
@@ -25,9 +31,14 @@ on:
       - '.github/workflows/advisory_watch.yml'
       - 'tools/watch_upstream_advisories.py'
       - 'tools/watch_action_advisories.py'
+      - 'tools/triage_watch_report.py'
       - 'tools/check_register_dates.py'
       - 'environments/upstream_repos.toml'
       - 'environments/register_dates.toml'
+      - 'environments/acknowledged_advisory_rows.toml'
+      - 'environments/accepted_advisories.toml'
+      - 'environments/requirements*'
+      - 'requirements.txt'
 
 permissions:
   contents: read
@@ -53,16 +64,30 @@ jobs:
       - name: Install packaging (hash-checked, from the pip-audit tool lock)
         run: pip install --require-hashes -r environments/requirements-pip-audit.txt
       - name: Ask each upstream repository
+        # `|| watched=$?` keeps errexit from ending the step before the report is read: the
+        # tool exits 1 on a finding and 2 when it could not certify, and the triage step
+        # below turns both into this job's verdict. The --json report carries the exit code,
+        # so a tooling failure cannot be lost here.
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python tools/watch_upstream_advisories.py --feed | tee "${RUNNER_TEMP}/report.txt"
+        run: |
+          watched=0
+          python tools/watch_upstream_advisories.py --feed \
+            --json "${RUNNER_TEMP}/packages.json" > "${RUNNER_TEMP}/report.txt" 2>&1 || watched=$?
+          cat "${RUNNER_TEMP}/report.txt"
+          echo "watch exit ${watched}"
+      - name: Fail only on a row nobody has read yet
+        shell: bash
+        run: python tools/triage_watch_report.py "${RUNNER_TEMP}/packages.json" --watch packages
       - name: Copy the report to the run summary
+        # tail, not head: the TOTAL and verdict lines are at the end, and a long report must
+        # not lose them.
         if: always()
         shell: bash
         run: |
           if [ -s "${RUNNER_TEMP}/report.txt" ]; then
-            { echo '```text'; head -c 60000 "${RUNNER_TEMP}/report.txt"; echo; echo '```'; } >> "${GITHUB_STEP_SUMMARY}"
+            { echo '```text'; tail -c 60000 "${RUNNER_TEMP}/report.txt"; echo; echo '```'; } >> "${GITHUB_STEP_SUMMARY}"
           fi
 
   actions:
@@ -81,9 +106,17 @@ jobs:
       - name: Install packaging (hash-checked, from the pip-audit tool lock)
         run: pip install --require-hashes -r environments/requirements-pip-audit.txt
       - name: Check every pinned action
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python tools/watch_action_advisories.py
+        run: |
+          watched=0
+          python tools/watch_action_advisories.py \
+            --json "${RUNNER_TEMP}/actions.json" || watched=$?
+          echo "watch exit ${watched}"
+      - name: Fail only on a row nobody has read yet
+        shell: bash
+        run: python tools/triage_watch_report.py "${RUNNER_TEMP}/actions.json" --watch actions
 
   register-dates:
     name: Risk register dates

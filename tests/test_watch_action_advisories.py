@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tools import triage_watch_report as triage
 from tools import watch_action_advisories as actions
 from tools import watch_upstream_advisories as watch
 
@@ -115,6 +116,45 @@ def test_every_action_in_the_live_workflows_is_read():
     assert sum(len(pin.places) for pin in pins) == parsed > 0
 
 
+@pytest.mark.parametrize(("name", "eco"), [
+    ("", "actions"), ("gh-action-pypi-publish", "actions"), ("some prose", "actions"),
+    ("", "other"), ("", ""),
+])
+def test_a_database_entry_that_names_no_action_is_a_finding(tmp_path, name, eco):
+    """It was skipped, and the run could print PASS."""
+    tree = _tree(tmp_path, f"{PUBLISH}@{SHA} # v1.14.3")
+    result = _run(tree, database=[_advisory(name, "<= 1.14.2", None, eco=eco)])
+    assert result.exit_code() == 1
+    assert [row.status for row in result.findings] == [watch.UNPARSABLE]
+    # A person can still clear it, once they have read it.
+    report = actions.as_json(result)
+    row = report["rows"][0]
+    key = (row["ghsa"].upper(), row["package"].lower(), row["version"])
+    assert triage.judge(report, {})[0] == 1
+    assert triage.judge(report, {key: "read"})[0] == 0
+
+
+def test_a_database_advisory_with_no_entries_is_a_finding(tmp_path):
+    tree = _tree(tmp_path, f"{PUBLISH}@{SHA} # v1.14.3")
+    empty = dict(_advisory("", "", None), vulnerabilities=[])
+    assert _run(tree, database=[empty]).exit_code() == 1
+
+
+def test_a_database_entry_for_other_software_is_not_a_finding(tmp_path):
+    tree = _tree(tmp_path, f"{PUBLISH}@{SHA} # v1.14.3")
+    assert _run(tree, database=[_advisory("left-pad", "< 2", "2", eco="npm")]).exit_code() == 0
+
+
+def test_the_json_report_carries_the_exit_code_and_every_finding(tmp_path):
+    tree = _tree(tmp_path, f"{PUBLISH}@{SHA} # v1.14.2")
+    result = _run(tree, repo=[_advisory(PUBLISH, "<= 1.14.2", "1.14.3")])
+    report = actions.as_json(result)
+    assert report["exit_code"] == 1
+    assert [row["package"] for row in report["rows"] if row["finding"]] == [PUBLISH]
+    unread = _run(_tree(tmp_path, f"{PUBLISH}@v1"), repo=[])
+    assert actions.as_json(unread)["exit_code"] == 2
+
+
 def test_the_watch_runs_daily_and_cannot_pass_on_a_failure():
     text = (WORKFLOWS / "advisory_watch.yml").read_text(encoding="utf-8")
     workflow = yaml.safe_load(text)
@@ -124,6 +164,15 @@ def test_the_watch_runs_daily_and_cannot_pass_on_a_failure():
     runs = [step.get("run", "") for job in workflow["jobs"].values() for step in job["steps"]]
     for tool in ("watch_upstream_advisories", "watch_action_advisories", "check_register_dates"):
         assert sum(f"python tools/{tool}.py" in run for run in runs) == 1
+    # Each watch's exit code is caught, so its report must reach the step that judges it.
+    for name, tool in (("packages", "watch_upstream_advisories"),
+                       ("actions", "watch_action_advisories")):
+        steps = [step.get("run", "") for step in workflow["jobs"][name]["steps"]]
+        ran = next(i for i, run in enumerate(steps) if f"tools/{tool}.py" in run)
+        assert f'--json "${{RUNNER_TEMP}}/{name}.json"' in steps[ran]
+        assert steps[ran + 1] == ("python tools/triage_watch_report.py "
+                                  f'"${{RUNNER_TEMP}}/{name}.json" --watch {name}')
+        assert "if" not in workflow["jobs"][name]["steps"][ran + 1]
     for job in workflow["jobs"].values():
         assert "continue-on-error" not in job
         for step in job["steps"]:

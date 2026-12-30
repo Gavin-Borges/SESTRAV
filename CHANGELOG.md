@@ -27,6 +27,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   `tools/check_register_dates.py` fails once a date in the new
   `environments/register_dates.toml` has passed, and the test suite fails while a
   Risk-Acceptance Register entry has no row there.
+- **The watch fails only on a finding nobody has read.** Its first live run, on PR #884,
+  reported ten rows no tool can compare with the pin, because upstream's own range or
+  patched text does not resolve (`<= 3.1.57` as a patched version, `Pillow 12.1.1`, a
+  sentence). They recur on every run, so the job would never have been green. The new
+  `tools/triage_watch_report.py` judges each `--json` report against the new
+  `environments/acknowledged_advisory_rows.toml`, matched on the job, the advisory, the
+  package and the pinned version: a version bump re-opens a row, an entry that matches
+  nothing fails its job, and an `IN_RANGE` row is always refused. The watch now also runs on
+  pull requests that change a lock.
+- **The action watch no longer drops an advisory that names no action.** An entry in
+  GitHub's database with an empty name or free text in place of `owner/repo` was skipped
+  and the run could print `PASS`; it is now an `UNPARSABLE` finding.
+- **The Pillow acceptance of 2026-12-29 is also recorded under its GHSA id.** The watch did
+  not match the entries keyed `CVE-2026-137940`, so the accepted row counted as a finding.
+  `environments/accepted_advisories.toml` gains the same four locks under
+  `GHSA-rr9w-vmjp-9cg9`; the decision, its reasons and its date are unchanged.
 - **The Risk-Acceptance Register records three acceptances that have ended.** The websockets
   acceptance (GHSA-6m5v-9gmr-5665) lapsed on 2026-12-13 and is marked resolved by version;
   the related uvicorn path it described stays open and is not accepted, re-measured

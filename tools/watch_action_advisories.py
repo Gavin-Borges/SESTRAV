@@ -29,12 +29,16 @@ MATCHING
 Names are compared as `owner/repo`, ignoring case and any path after it, so an advisory on
 one sub-action is reported for a pin on another: over-reporting is the safe direction.
 In a repository's own listing, an entry with an empty name, or an ecosystem of `other` or
-none, counts as naming that repository. Entries in any other ecosystem (npm, go) never
+none, counts as naming that repository. The database listing has no such repository, so an
+entry there that names no `owner/repo` is reported as UNPARSABLE, with version "-", and is
+a finding: nothing can match it to a pin, and it must not read as a pass.
+Entries in any other ecosystem (npm, go) never
 match a pin; they are printed as OTHER-ECOSYSTEM and need reading by hand.
 Ranges are classified by tools/watch_upstream_advisories.classify, whose docstring gives
 the rules: IN_RANGE, UNDETERMINED and UNPARSABLE are findings, FIXED is not.
 
-There is no acceptance file for actions: to clear a finding, move the pin.
+This tool has no acceptance file: to clear an IN_RANGE finding, move the pin. --json writes
+the full report, which tools/triage_watch_report.py judges against the rows already read.
 
 EXIT CODES
 ----------
@@ -48,12 +52,13 @@ Advisories against the npm, Go or container code an action bundles, unless its o
 repository lists them.
 
 Usage:
-    python tools/watch_action_advisories.py
+    python tools/watch_action_advisories.py [--json report.json]
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import pathlib
 import re
 import sys
@@ -68,6 +73,8 @@ else:
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATABASE = "advisories?ecosystem=actions"
+NO_NAME = "(no name)"
+NO_VERSION = "-"
 
 _USES_RE = re.compile(r"^\s*(?:-\s+)?[\"']?uses[\"']?\s*:\s*(.*?)\s*$")
 _PIN_RE = re.compile(
@@ -210,6 +217,20 @@ def evaluate(
             # another action outright.
             named = _slug_of(name) if "/" in name else ""
             slug = named if ecosystem == "actions" and named else listing_slug
+            if not slug:
+                # Only the database listing has no repository of its own to fall back on.
+                # Nothing can be matched to a pin, so the entry is a row to read, never a pass.
+                label = watch.show(name) or NO_NAME
+                best[(ghsa, label.lower(), NO_VERSION)] = Row(
+                    status=watch.UNPARSABLE, rule="names no owner/repo, so matches no pin",
+                    ghsa=ghsa, severity=str(advisory.get("severity") or ""), slug=label,
+                    version=NO_VERSION,
+                    range_text=str(entry.get("vulnerable_version_range") or ""),
+                    patched_text=_patched(entry),
+                    published=str(advisory.get("published_at") or "")[:10],
+                    source=source, places=("no pin",),
+                )
+                continue
             for pin in pinned.get(slug, []):
                 status, rule = watch.classify(
                     entry.get("vulnerable_version_range"), _patched(entry), pin.version
@@ -261,6 +282,26 @@ def run(
     return result
 
 
+def as_json(result: Result) -> dict[str, Any]:
+    """The report tools/triage_watch_report.py judges; each row names its action as `package`."""
+    return {
+        "exit_code": result.exit_code(),
+        "unread_lines": result.unread,
+        "unchecked": result.unchecked,
+        "other_ecosystem": result.other_ecosystem,
+        "rows": [
+            {
+                "status": row.status, "rule": row.rule, "ghsa": row.ghsa,
+                "severity": row.severity, "package": row.slug, "version": row.version,
+                "range": row.range_text, "patched": row.patched_text,
+                "published": row.published, "source": row.source, "places": list(row.places),
+                "finding": row.status != watch.FIXED,
+            }
+            for row in result.rows
+        ],
+    }
+
+
 def report(result: Result) -> list[str]:
     lines = [row.line() for row in result.findings]
     lines += [f"OTHER-ECOSYSTEM {note}" for note in result.other_ecosystem]
@@ -275,7 +316,7 @@ def report(result: Result) -> list[str]:
     if code == 0:
         lines.append("PASS - no published advisory covers a pinned action.")
     elif code == 1:
-        lines.append("::error::A published advisory covers a pinned action. Move the pin.")
+        lines.append("::error::The rows above cover a pinned action or could not be ruled out.")
     else:
         lines.append("::error::Could not certify the pinned actions. This is not a pass.")
     return lines
@@ -285,8 +326,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.parse_args(argv)
+    parser.add_argument("--json", default=None, help="also write the full report to this file")
+    args = parser.parse_args(argv)
     result = run(REPO_ROOT / ".github" / "workflows", watch.gh_fetcher(), database_fetcher())
+    if args.json:
+        try:
+            pathlib.Path(args.json).write_text(
+                json.dumps(as_json(result), indent=1, ensure_ascii=True) + "\n", encoding="utf-8"
+            )
+        except OSError as exc:
+            print(f"::error::--json {args.json}: {exc}")
+            return 2
     for line in report(result):
         print(line)
     return result.exit_code()

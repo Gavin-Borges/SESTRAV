@@ -1,0 +1,91 @@
+# Rows of the daily advisory watch that someone has read and that cannot be cleared here.
+#
+# tools/triage_watch_report.py (the `advisory_watch.yml` jobs) treats a row named below as
+# read, so the job goes red only for a row nobody has looked at yet. A row is matched on
+# all three of advisory, package and VERSION, so a version bump re-opens it. `watch` says
+# which job reports the row, `packages` or `actions`; each job uses only its own entries,
+# and one that matches no row in that job's report fails it, so this file cannot rot
+# unnoticed.
+#
+# This is NOT a risk acceptance. An IN_RANGE row - a published advisory whose range covers
+# the pin - is refused here; it belongs in environments/accepted_advisories.toml with a
+# Risk-Acceptance Register entry in SECURITY.md. Everything below is UNDETERMINED or
+# UNPARSABLE: upstream's own text cannot be read as a version, so no tool can decide the
+# row, and the judgement is a person's.
+#
+# The rows are those of the first live run, on PR #884, 2026-12-30 (UTC). Each `why` quotes
+# the text that run printed and says what was checked.
+
+# --- Python packages (tools/watch_upstream_advisories.py) ---
+
+[[acknowledged]]
+watch = "packages"
+advisory = "GHSA-mfx4-hv73-q22v"
+package = "aiohttp"
+version = "3.14.5"
+why = "The patched text '4.14.2' is above every aiohttp release (PyPI's newest is 3.14.5), so the pin reads as unfixed; the vulnerable range '<= 3.14.1' ends below it."
+
+[[acknowledged]]
+watch = "packages"
+advisory = "GHSA-3f7w-8rr8-f37f"
+package = "gitpython"
+version = "3.2.1"
+why = "Patched text '<= 3.1.57' is a range, not a fix; the vulnerable range '<= 3.1.56' is below the pin."
+
+[[acknowledged]]
+watch = "packages"
+advisory = "GHSA-539m-9xh6-q6rr"
+package = "gitpython"
+version = "3.2.1"
+why = "Same malformed patched text as GHSA-3f7w-8rr8-f37f; vulnerable range '<= 3.1.56' is below the pin."
+
+[[acknowledged]]
+watch = "packages"
+advisory = "GHSA-cfh3-3jmp-rvhc"
+package = "pillow"
+version = "13.0.0"
+why = "Patched text 'Pillow 12.1.1' is prose, not a version; the range '>= 10.3.0, < 12.1.1' is below the pin."
+
+[[acknowledged]]
+watch = "packages"
+advisory = "GHSA-pq7m-3gw7-gq5x"
+package = "ipython"
+version = "9.16.1"
+why = "The range is a sentence ('All version prior and including to 8.0.0, 7.31.0, 5.10'); every version it names is far below the pin, which only the CI render lock carries."
+
+[[acknowledged]]
+watch = "packages"
+advisory = "GHSA-5rv5-6h4r-h22v"
+package = "opentelemetry-instrumentation"
+version = "0.66b2"
+why = "The range '<=1.17.0/0.38b0' and the patched text '>=1.20.0/0.41b0' each pair two release lines in one string; this package follows the second, and the pin 0.66b2 is above its 0.41b0 fix."
+
+[[acknowledged]]
+watch = "packages"
+advisory = "GHSA-wwv5-g3v4-889x"
+package = "tornado"
+version = "6.6.2"
+why = "The range is prose ('v6.5.5 ... through current master. Runtime-confirmed on 6.5.7'), written before the fix, and no patched version is given. Tornado's release notes list the later set_cookie injection fixes in 6.5.8 (deprecated keyword arguments) and 6.6.0 (max_age), and the 6.6.2 sdist's set_cookie carries both checks."
+
+# --- GitHub Actions (tools/watch_action_advisories.py) ---
+
+[[acknowledged]]
+watch = "actions"
+advisory = "GHSA-r4rr-x8p7-qv2x"
+package = "github/codeql-action"
+version = "4.39.7"
+why = "The range '>= 4.0.0 and < 4.39.7' joins its clauses with 'and' instead of a comma, so it does not parse; the patched version is 4.39.7, which is the pin."
+
+[[acknowledged]]
+watch = "actions"
+advisory = "GHSA-vqf5-2xx6-9wfm"
+package = "github/codeql-action"
+version = "4.39.7"
+why = "The range '>= 3.26.11 and <= 3.28.2, or >= 2.26.11 and < 3' does not parse; the pin is above every version it names and above the 3.28.3 fix."
+
+[[acknowledged]]
+watch = "actions"
+advisory = "GHSA-vxmw-7h4f-hqxh"
+package = "pypa/gh-action-pypi-publish"
+version = "1.14.3"
+why = "Patched text '> v1.12.4' is a range, not a release; the pin 1.14.3 is above the whole vulnerable range '<= v1.12.4'."
