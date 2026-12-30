@@ -417,14 +417,14 @@ jobs:
         #   python tools/update_dependencies.py --ci-env pip-audit
         run: pip install --require-hashes -r environments/requirements-pip-audit.txt
 
-      - name: Audit every tracked hash-pinned lock (advisory)
-        # ADVISORY BY OWNER RULING, 2026-10-17: report-only for its first week, then
-        # blocking once it has run green for one week. TO MAKE IT BLOCKING, delete the
-        # `continue-on-error: true` line below and the word "(advisory)" from this
-        # step's name, together with the two assertions on them in
-        # tests/test_audit_all_locks.py. Nothing else changes: the script already exits
-        # non-zero on its own (1: an unaccepted finding, 2: a lock it could not fully
-        # audit).
+      - name: Audit every tracked hash-pinned lock
+        # FAILS THE JOB since 2026-12-30: exit 1 is an unaccepted finding, 2 a lock it
+        # could not fully audit. The owner ruling of 2026-10-17 kept it report-only until
+        # it had run green for one week. It had by 2026-12-21: every run on main from
+        # 2026-12-10 to that day audited all 16 locks with no finding. On 2026-12-30 it
+        # printed a critical pyarrow advisory that only requirements-demo.txt pinned, on
+        # three runs on main, and the job stayed green. To clear a finding, move the pin or accept it in
+        # environments/accepted_advisories.toml with a register entry in SECURITY.md.
         #
         # Why it exists: an advisory published AFTER a pin lands reached no job that
         # can fail, for any lock but environments/requirements.lock. Measured
@@ -447,7 +447,6 @@ jobs:
         # cannot spend the job's 15 minutes, which the fail-closed gate below needs (the
         # whole job took 115 s on main on 2026-10-16). No artifact upload: this job
         # uploads none, and the per-lock verdicts are in the step log.
-        continue-on-error: true
         timeout-minutes: 5
         run: python tools/audit_all_locks.py
 

@@ -514,11 +514,11 @@ def _check_all_locks_step(steps: list[dict]) -> None:
     wired = [i for i, run in enumerate(runs) if "tools/audit_all_locks.py" in run]
     assert len(wired) == 1, "security.yml's pip-audit job must run tools/audit_all_locks.py once"
     step = steps[wired[0]]
-    # ADVISORY by owner ruling, 2026-10-17, until one green week. Making it blocking
-    # is deliberate: delete continue-on-error and "(advisory)" in the workflow and
-    # these two assertions together.
-    assert step.get("continue-on-error") is True
-    assert "(advisory)" in str(step.get("name", ""))
+    # It fails the job since 2026-12-30: as a continue-on-error step it printed a critical
+    # finding in one lock on three runs on main while the job stayed green.
+    assert "continue-on-error" not in step
+    assert "(advisory)" not in str(step.get("name", ""))
+    assert "|| true" not in runs[wired[0]]
     assert isinstance(step.get("timeout-minutes"), int)
     assert "--ignore-vuln" not in runs[wired[0]]
     installs = [i for i, run in enumerate(runs) if "requirements-pip-audit.txt" in run]
@@ -529,7 +529,7 @@ def _check_all_locks_step(steps: list[dict]) -> None:
     assert "continue-on-error" not in gates[0]
 
 
-def test_the_pip_audit_job_runs_the_all_locks_audit_as_an_advisory_step():
+def test_the_pip_audit_job_fails_on_the_all_locks_audit():
     _check_all_locks_step(_pip_audit_job_steps(SECURITY_WORKFLOW.read_text(encoding="utf-8")))
 
 

@@ -17,6 +17,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **An unaccepted advisory in any lock now fails the `pip-audit` job.** The step that
+  audits every tracked lock (`tools/audit_all_locks.py`) was `continue-on-error`, by an owner
+  ruling of 2026-10-17 that it first run green for one week. It found nothing on any run on
+  `main` from 2026-12-10 to 2026-12-21, so that condition is met. The gap it left showed on
+  2026-12-30: the critical pyarrow advisory was pinned only in
+  `environments/requirements-demo.txt`, which the job's other gate does not read, so three
+  runs on `main` printed it and passed. The job is still not a required status check, so a
+  new advisory turns it red without holding an unrelated pull request.
 - **The SBOM is written with the standard library, and pip-licenses is gone.**
   GHSA-v5g4-rj82-j6hf (medium) covers the pinned pip-licenses 5.5.5, and its fixed release,
   6.0.2, joins every license field a package declares, which put whole license texts in the

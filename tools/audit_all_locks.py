@@ -98,11 +98,11 @@ EXIT CODES
    some lock not audited completely (no report, malformed report, pinned packages
    missing from it or skipped)
 
-ADVISORY FIRST
---------------
-Owner ruling 2026-10-17: this runs in security.yml's `pip-audit` job as a
-`continue-on-error` step, to be made blocking after one green week. The script always
-exits with its real verdict; whether that verdict blocks lives in the workflow only.
+WHERE IT BLOCKS
+---------------
+A non-zero exit fails security.yml's `pip-audit` job since 2026-12-30. Until then the step
+was `continue-on-error`, by the owner ruling of 2026-10-17 that it first run green for one
+week. The job itself is not a required status check.
 
 Usage:
     python tools/audit_all_locks.py
