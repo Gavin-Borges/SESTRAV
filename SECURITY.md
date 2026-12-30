@@ -239,14 +239,14 @@ mechanically enforced today, and the two are not yet the same for every row.
 ### CI gate map
 
 Every job in `security.yml`, `dependency-review.yml`, `pii_scan.yml`,
-`dependency-lockfile-check.yml`, `lock_manifest_coverage.yml`, `scorecard.yml` and
-`dismissal_justifications_advisory.yml` has a row below, named by its check context
+`dependency-lockfile-check.yml`, `lock_manifest_coverage.yml`, `scorecard.yml`,
+`dismissal_justifications_advisory.yml` and `advisory_watch.yml` has a row below, named by its check context
 (the job's `name:`, or its job id when it has none), followed by the two repository-level GitHub features that raise security
 alerts. A row is **Required** only when its context is one of ruleset 16846770's
 required status checks listed above, or when the ruleset's code-scanning rule names
 its tool; every other row is advisory. Of the nineteen required contexts, the seven
-listed under "security" above come from these seven workflows.
-`tests/test_security_gate_map_covers_security_jobs.py` fails if a job in those seven
+listed under "security" above come from these eight workflows.
+`tests/test_security_gate_map_covers_security_jobs.py` fails if a job in those eight
 workflows has no row here.
 
 | Check context (workflow, job id) | What it checks | Tier |
@@ -264,6 +264,9 @@ workflows has no row here.
 | `Check for Paths and Credentials` and `Content Scan of Published Refs` (`pii_scan.yml`, `scan-leaks` and `scan-published-refs`) | Workstation absolute paths in ADDED lines only (`scan-leaks`: a pull request's diff against its base, or a push's last commit against its first parent), plus a grep of the whole checkout, `.git` and the workflow itself excluded, for the unfilled email-placeholder token that step names (`scan-leaks`'s placeholder step; the token is deliberately not spelled out here, since this file is inside the checkout it greps); and workstation paths plus AI-tooling filenames in the full content of the published refs the job fetches from the remote: `main`, `release/*` and every tag (`scan-published-refs`). **Corrected 2026-10-08:** this cell said both checks ran "over the tracked tree". Neither job scans a pull request's own tree for workstation paths or AI-tooling filenames: on a pull request `scan-published-refs` scans the published `main`, not the pull request's head (measured 2026-10-08 on a Dependabot pull request's run, which scanned `refs/scan/main` at the base commit and the two tags and nothing else), so in CI an AI-tooling filename a pull request adds is first flagged by the push to `main` that merges it | **`Check for Paths and Credentials` is required** since 2026-12-28, so its findings hold the merge button; `Content Scan of Published Refs` is advisory, because it judges refs that are already published. Its enforcement is **split**: pushes to `main`/`release/**` and pull requests are ENFORCED (hard `exit 1`), while **tags are REPORTED only** - the ref loop passes `report`, which downgrades a finding to a `::warning`. That exemption is deliberate and commented in the workflow: a tag is immutable published provenance, so wiring it to `exit 1` would wedge the job red on history no push can change. Note the workflow has **no tag trigger at all**, so a tag is first examined on the next `main` push, pull request or weekly sweep |
 | `Scorecard analysis` (`scorecard.yml`, `analysis`) | OpenSSF Scorecard supply-chain checks -> published score and Security > Code scanning | Advisory - it runs on push to `main` and weekly, never on a pull request, and the workflow sets no score threshold (its only action inputs are `results_file`, `results_format` and `publish_results`), so it cannot gate a merge |
 | `Report undocumented alert dismissals` (`dismissal_justifications_advisory.yml`, `dismissal-justifications`; weekly schedule only) | `tools/check_dismissal_justifications.py --branch main`: reports dismissed code-scanning alerts on `main` whose `dismissed_comment` is absent or blank, and warns on dismissed repo-level alerts, which OpenSSF Scorecard raises once per check | Advisory, and cannot turn red on a finding: its only trigger is a weekly `schedule` (cron `17 13 * * 1`, Mondays), so it never runs on a pull request or a push, and its report step is `continue-on-error: true`, so neither a finding nor a failed alert fetch fails the job |
+| `Upstream advisories for pinned packages` (`advisory_watch.yml`, `packages`; daily, and on pull requests that touch the watch) | `tools/watch_upstream_advisories.py --feed`: every advisory published in the own repository of a package any tracked lock pins, including ones GitHub's database, Dependabot and pip-audit do not carry. Packages with no known GitHub repository are printed as not covered | Advisory - red on an unaccepted advisory, on one it cannot classify, and when any listing could not be read. Deliberately not required: an advisory published today would hold every unrelated pull request |
+| `Advisories for pinned actions` (`advisory_watch.yml`, `actions`; same triggers) | `tools/watch_action_advisories.py`: advisories, in each action's own repository and in GitHub's database, against every action pinned by commit SHA, using the version in the pin's comment | Advisory - red on a finding, on a `uses:` line it cannot read, and when a listing could not be read |
+| `Risk register dates` (`advisory_watch.yml`, `register-dates`; same triggers) | `tools/check_register_dates.py`: whether a due day in `environments/register_dates.toml` has passed, and whether every register entry below has a row there | Advisory - red once a date is over |
 | Dependabot alerts (repository setting) | Known CVEs in dependencies -> Security > Dependabot | Advisory (triaged). Vulnerability alerts and Dependabot security updates were both enabled when re-measured 2026-09-23. It raises no alert for a GitHub Action pinned by commit SHA; see the Register entry on SHA-pinned actions |
 | GitHub secret scanning and push protection (repository settings) | Secrets in GitHub's provider patterns -> Security > Secret scanning; push protection rejects a push carrying one | Not a status check, so it never holds the merge button; push protection acts at push time instead. Re-measured 2026-09-23 from the repository's `security_and_analysis`: `secret_scanning` and `secret_scanning_push_protection` are `enabled`, while `secret_scanning_non_provider_patterns` and `secret_scanning_validity_checks` are `disabled`, so this layer does not look for generic credentials that follow no provider format. In CI those are left to the required `Custom Secret Pattern Scan` |
 
@@ -272,8 +275,8 @@ check or a code-scanning rule on `Protect Main Branch`. **Advisory does not mean
 red.** These advisory jobs fail their own run on a finding:
 `pip-audit Dependency Scan (advisory)` (on an unaccepted advisory against a package
 pinned in `environments/requirements.lock`), `Python SBOM (pip-licenses)` (on a stale committed SBOM),
-`Check lockfile freshness and hash pinning` and `Content Scan of Published Refs` (tag
-findings in the latter are reported, not failed). The `Semgrep Security Scan (advisory)` job itself
+`Check lockfile freshness and hash pinning`, the three `advisory_watch.yml` jobs and
+`Content Scan of Published Refs` (tag findings in the last are reported, not failed). The `Semgrep Security Scan (advisory)` job itself
 goes red on a tooling failure only; its findings can instead turn the separate
 `Semgrep OSS` check run red on a pull request, as its row describes. That failure is
 visible in the run and in branch-status UI, but does not prevent the merge button from
@@ -295,7 +298,9 @@ When a finding is intentionally left unfixed (no upstream patch, not reachable i
 SESTRAV's offline model, etc.):
 
 1. Add an entry to the **Risk-Acceptance Register** below: identifier, component,
-   rationale, and a re-review trigger or date.
+   rationale, and a re-review trigger or date. Add its row to
+   `environments/register_dates.toml`, which the daily `Risk register dates` job reads:
+   the test suite fails while an entry has none.
 2. If it is noisy in CI, suppress it *at the source* with the verified advisory ID
    and a pointer back to this register entry:
    - For a `pip-audit` finding on `environments/requirements.lock` (the production
@@ -982,14 +987,17 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     checking for a tracked `.bandit` or stops running in the required `test (3.13)` check.
 
 - **No advisory signal for GitHub Actions pinned by commit SHA (a detection gap in the
-  alerting surface, with one case already found):** **EXPIRED 2026-12-18 (UTC) - no longer
-  risk-accepted, and the gap is still open.** Neither lapse condition was met by a fix: as
-  of 2026-12-30 (UTC) no scheduled job on `main` checks the pinned actions against
-  published advisories. `tools/watch_upstream_advisories.py` reads Python package pins, not
-  `uses:` lines, and no workflow runs it. The acceptance was not renewed. The Fix item
-  below is still the plan. The manual check of 2026-12-02 was not repeated for this note,
-  which was due on 2026-12-18 and was added on 2026-12-30. Apart from it the entry is kept
-  as written. Written on 2026-12-02 (UTC) in a
+  alerting surface, with one case already found):** **RESOLVED - no longer risk-accepted.**
+  The change that adds this note adds the job the Fix item below asks for: the daily
+  `Advisories for pinned actions` job of `.github/workflows/advisory_watch.yml` runs
+  `tools/watch_action_advisories.py`, which reads every `uses:` pin and asks each action's
+  own repository and GitHub's advisory database about it. Its tests hold the affected pin
+  this entry describes: v1.14.2 is reported and v1.14.3 is not. Two limits remain. It
+  trusts the version in the pin's comment and does not check that the SHA is that release,
+  and it does not see an advisory filed only against npm, Go or container code that an
+  action bundles. The acceptance itself had expired on 2026-12-18 (UTC) and was not
+  renewed, so the gap was open and unaccepted from then until that change merged. Apart
+  from this note the entry is kept as written. Written on 2026-12-02 (UTC) in a
   documentation pull request whose route the maintainer ruled that day; the acceptance takes
   effect when the maintainer merges that pull request, and runs until a scheduled job on
   `main` checks every pinned action against published advisories, or until 2026-12-18 (UTC),

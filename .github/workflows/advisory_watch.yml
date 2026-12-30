@@ -1,0 +1,102 @@
+name: Advisory Watch
+
+# Three daily questions no other job here asks. In December 2026 each one went unanswered
+# until someone looked by hand:
+#   - does a project's OWN advisory page cover a Python package we pin? tornado and
+#     python-dotenv did, and neither Dependabot nor pip-audit reported them;
+#   - does an advisory cover a GitHub Action we pin by commit SHA? Dependabot never alerts
+#     on those;
+#   - has a date in SECURITY.md's Risk-Acceptance Register passed? Two had.
+#
+# There is no continue-on-error: each tool exits 1 on a finding and 2 when it could not
+# certify, and both turn the job red. A red scheduled run is the signal, so none of these
+# is meant to become a required status check: an advisory published today would then hold
+# every unrelated pull request.
+#
+# The pull_request trigger is path-scoped to this watch's own files, so a change to it is
+# exercised against the live advisory pages before it merges.
+
+on:
+  schedule:
+    - cron: '41 10 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/advisory_watch.yml'
+      - 'tools/watch_upstream_advisories.py'
+      - 'tools/watch_action_advisories.py'
+      - 'tools/check_register_dates.py'
+      - 'environments/upstream_repos.toml'
+      - 'environments/register_dates.toml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: advisory-watch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: Upstream advisories for pinned packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Install packaging (hash-checked, from the pip-audit tool lock)
+        run: pip install --require-hashes -r environments/requirements-pip-audit.txt
+      - name: Ask each upstream repository
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/watch_upstream_advisories.py --feed | tee "${RUNNER_TEMP}/report.txt"
+      - name: Copy the report to the run summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -s "${RUNNER_TEMP}/report.txt" ]; then
+            { echo '```text'; head -c 60000 "${RUNNER_TEMP}/report.txt"; echo; echo '```'; } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+  actions:
+    name: Advisories for pinned actions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Install packaging (hash-checked, from the pip-audit tool lock)
+        run: pip install --require-hashes -r environments/requirements-pip-audit.txt
+      - name: Check every pinned action
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/watch_action_advisories.py
+
+  register-dates:
+    name: Risk register dates
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Fail on a register date that has passed
+        run: python tools/check_register_dates.py

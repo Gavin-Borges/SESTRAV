@@ -17,6 +17,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **A daily job asks for the advisories nothing else here reports.**
+  `.github/workflows/advisory_watch.yml` runs three checks, none of them a required status
+  check. `tools/watch_upstream_advisories.py`, until now run by hand, lists each pinned
+  Python package's own repository advisories, the kind that covered tornado and
+  python-dotenv unnoticed. The new `tools/watch_action_advisories.py` does the same for
+  every GitHub Action pinned by commit SHA, for which Dependabot raises no alert, and also
+  reads GitHub's advisory database; this closes the register's entry on that gap. The new
+  `tools/check_register_dates.py` fails once a date in the new
+  `environments/register_dates.toml` has passed, and the test suite fails while a
+  Risk-Acceptance Register entry has no row there.
 - **The Risk-Acceptance Register records three acceptances that have ended.** The websockets
   acceptance (GHSA-6m5v-9gmr-5665) lapsed on 2026-12-13 and is marked resolved by version;
   the related uvicorn path it described stays open and is not accepted, re-measured
