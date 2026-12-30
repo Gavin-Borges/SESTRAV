@@ -632,9 +632,16 @@ jobs:
         # SBOM, over-reporting the dependency set - the mirror of the under-reporting
         # this job's freshness gate exists to catch.
         run: |
-          pip-licenses --format=json --output-file=sbom.json \
+          # --with-system: without it pip-licenses drops setuptools, pip and wheel as
+          # "system" packages, whatever they are pinned at. environments/requirements.lock
+          # pins setuptools 84.2.1 behind a security floor (two advisories; see the floor's
+          # comment in environments/requirements-lock.in), and the committed SBOM listed it
+          # nowhere, so a reader of docs/sbom.json could not see which setuptools this
+          # project builds with. pip and wheel stay out through --ignore-packages: pip is
+          # the runner's own and the lock pins no wheel.
+          pip-licenses --format=json --output-file=sbom.json --with-system \
             --ignore-packages pip-licenses prettytable wcwidth pip wheel
-          pip-licenses --format=markdown --output-file=DEPENDENCY_LICENSES.md \
+          pip-licenses --format=markdown --output-file=DEPENDENCY_LICENSES.md --with-system \
             --ignore-packages pip-licenses prettytable wcwidth pip wheel
 
       - name: Upload SBOM artifact

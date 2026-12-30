@@ -34,3 +34,17 @@ streamlit==1.66.1
 torch==2.13.0
 uvicorn==0.54.0
 xgboost==3.2.0
+
+# python-multipart: GHSA-2mhv-3mch-9wvq (low), GHSA-qj86-fwff-p8c8 and GHSA-v2qr-c7qm-5hwr
+# (medium), published 2026-12-17; the last is fixed in 0.0.36, the others in 0.0.35. PyPI's
+# feed reported none against 0.0.32 on 2026-12-30. It arrives here transitively (starlette
+# and streamlit), so this floor is what keeps a recompile from walking it back.
+# EXIT CONDITION: drop the floor once every package here requires python-multipart>=0.0.36.
+python-multipart>=0.0.36
+
+# pyarrow: Dependabot alert #221 (critical), an out-of-bounds write in the Brotli decoder
+# that pyarrow's wheels bundle; pip-audit reports the same pin as PYSEC-2026-4322, fixed in
+# 26.0.1 (both 2026-12-30 UTC). pyarrow arrives here only through streamlit, which allows
+# >=10.0.1, so this floor is what keeps a recompile from walking it back.
+# EXIT CONDITION: drop the floor once streamlit itself requires pyarrow>=26.0.1.
+pyarrow>=26.0.1

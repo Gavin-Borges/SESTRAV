@@ -13,7 +13,7 @@
 | aiosignal                             | 1.4.0       | Apache Software License                                                                             |
 | annotated-doc                         | 0.0.5       | MIT                                                                                                 |
 | annotated-types                       | 0.8.0       | MIT                                                                                                 |
-| anyio                                 | 4.14.2      | MIT                                                                                                 |
+| anyio                                 | 4.17.0      | MIT                                                                                                 |
 | appdirs                               | 1.4.4       | MIT License                                                                                         |
 | argparse-dataclass                    | 2.0.0       | MIT License                                                                                         |
 | attrs                                 | 26.1.0      | MIT                                                                                                 |
@@ -34,7 +34,7 @@
 | et_xmlfile                            | 2.0.0       | MIT License                                                                                         |
 | fastapi                               | 0.165.0     | MIT                                                                                                 |
 | fastjsonschema                        | 2.22.1      | BSD License                                                                                         |
-| filelock                              | 4.3.0       | MIT                                                                                                 |
+| filelock                              | 4.7.0       | MIT                                                                                                 |
 | fonttools                             | 4.63.0      | MIT                                                                                                 |
 | frozenlist                            | 1.8.0       | Apache-2.0                                                                                          |
 | fsspec                                | 2026.7.0    | BSD-3-Clause                                                                                        |
@@ -298,6 +298,7 @@
 | rpds-py                               | 2026.6.3    | MIT                                                                                                 |
 | scikit-learn                          | 1.8.0       | BSD-3-Clause                                                                                        |
 | scipy                                 | 1.17.1      | BSD License                                                                                         |
+| setuptools                            | 84.2.1      | MIT                                                                                                 |
 | shap                                  | 0.51.0      | MIT License                                                                                         |
 | six                                   | 1.17.0      | MIT License                                                                                         |
 | slicer                                | 0.0.8       | MIT License                                                                                         |
