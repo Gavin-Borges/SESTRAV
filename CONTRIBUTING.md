@@ -192,10 +192,9 @@ PACKAGE`.
 The project follows **PEP 8**, enforced automatically with [Ruff](https://docs.astral.sh/ruff/).
 The exact ruleset and any documented exceptions live in `pyproject.toml`
 (`[tool.ruff]`). CI runs `ruff check .` in the `lint` job of
-`.github/workflows/ci.yml`. That job's check context, `lint`, is **not** among the
-branch ruleset's required status checks, so it fails visibly without holding the
-merge button (see Code Review Process below, which has said so all along). Please
-lint before submitting, and format only the files you changed:
+`.github/workflows/ci.yml`. That job's check context, `lint`, has been one of the branch
+ruleset's required status checks since 2026-12-28, so a lint error holds the merge
+button. Please lint before submitting, and format only the files you changed:
 ```bash
 ruff check . --fix                # lint (and auto-fix what is safely fixable)
 ruff format path/to/your_file.py  # format each file you changed (ruff-format, black-compatible)
@@ -317,9 +316,10 @@ gh pr create --fill          # or open via GitHub UI
 The `pre-push` hook (installed by `bash scripts/hooks/install.sh`) blocks direct pushes
 to `main` locally. The GitHub branch ruleset enforces the same policy at the remote.
 The local hook can be skipped with `git push --no-verify`; that flag does not touch
-the remote ruleset. Overriding the remote is available only to accounts in the
-ruleset's bypass list (the repository admin role), through GitHub's own bypass
-control, and is reserved for authorized hotfixes.
+the remote ruleset. Since 2026-12-28 no account can override the remote: the
+`Protect Main Branch` ruleset has an empty bypass list, so a direct push to `main` is
+refused for the maintainer too. Pull requests are squash-merged; the ruleset allows no
+other merge method.
 
 ---
 
@@ -393,20 +393,12 @@ keep the tag message ASCII.
 
 - Every change reaches `main` through a Pull Request; direct pushes to `main` are
   avoided.
-- Each PR must pass all **required status checks** before merge. As of 2026-09-13 the
-  branch-protection ruleset requires seven: `test (3.13)`, `Require human review`,
-  `check_dco`, `Cited commits resolve`, `Cited lines still hold their content`,
-  `Bandit Security Scan`, and `CodeQL Static Analysis`. The Snakemake DAG dry-run is a
-  *step inside* `test (3.13)`, so it gates too, but not as a check of its own.
-  **`lint` is NOT a required check** - it fails its own job visibly but does not gate
-  the merge button. Treat `SECURITY.md`'s CI gate map as authoritative; this list is a
-  convenience copy, and the count has changed more than once, so re-measure rather than
-  quoting it back.
-
-  *Corrected 2026-09-13:* this bullet said the ruleset "requires exactly five" and that
-  "`lint` and the security scans ... are NOT required checks". Both halves were stale:
-  Bandit and CodeQL are now required status checks, so the security scans DO gate the
-  merge button. Only `lint` still does not.
+- Each PR must pass all **required status checks** before merge, and its branch must be up
+  to date with `main`. As of 2026-12-28 the ruleset requires nineteen, `lint` and the
+  security scans among them. `SECURITY.md` lists them, under Vulnerability Triage &
+  Remediation Policy, with the command that re-reads them; this file no longer carries a
+  copy, because the copy went stale twice. The Snakemake DAG dry-run is a *step inside*
+  `test (3.13)`, so it gates too, but not as a check of its own.
 - The maintainer checks each PR for: correctness, adequate tests, adherence to the
   coding standards, security implications, and documentation/CHANGELOG updates.
 - **Be aware of what review actually means here.** SESTRAV has one maintainer, who

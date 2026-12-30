@@ -32,16 +32,16 @@
 #                    before this field existed, since that was the only lock audited.
 #                    Present but empty is an error, never "covers nothing" or "all".
 #
-# Currently empty. This branch was built off a point before PR #205 (torch 2.13.0,
-# closing CVE-2025-3000) had merged, so it briefly carried one temporary entry for
-# PYSEC-2025-194 / torch; removed after rebasing onto main once #205 merged, since
-# the finding no longer appears in the audit at all. Example shape, for reference:
+# `register_entry` is matched as a literal substring of SECURITY.md, so copy a run of
+# words from the entry's title that sits on ONE line there. Corrected 2026-12-30: the
+# example below used to show a "SECURITY.md, Risk-Acceptance Register, '...'" prefix,
+# which can never match. Example shape, for reference:
 #
 # [[accepted]]
 # id = "PYSEC-2026-NNNN"
 # package = "some-package"
 # reason = "one line: why this is accepted, not just 'see register'"
-# register_entry = "SECURITY.md, Risk-Acceptance Register, '<exact entry title>'"
+# register_entry = "<words copied from one line of the entry's title>"
 # lock = "environments/requirements-ci.txt"   # omit for environments/requirements.lock
 
 # Pillow 13.0.0, GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940, accepted 2026-12-29 (UTC).
