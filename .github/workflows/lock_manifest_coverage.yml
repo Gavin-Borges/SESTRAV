@@ -50,12 +50,11 @@ on:
     branches:
       - main
   # Push to main is included deliberately, and it is not redundant with the
-  # pull_request trigger. Ruleset 16846770 grants the repository-admin role
-  # always-bypass and the sole maintainer holds it, as
-  # dependency-lockfile-check.yml's own header records, so a merge or a direct
-  # push can land on main without this gate having reported against it. The
-  # push run is the backstop that makes main itself measured rather than only
-  # the proposals aimed at it. Same shape as doc_line_citations.yml, which
+  # pull_request trigger. The required check reports on a pull request's head, so
+  # the push run is what makes main itself measured rather than only the
+  # proposals aimed at it. (Until 2026-12-28 there was a second reason: the
+  # repository-admin role could bypass ruleset 16846770, so a merge could land
+  # with no report. Its bypass list is now empty.) Same shape as doc_line_citations.yml, which
   # carries both triggers for the same reason. The cost is one stdlib-only
   # ubuntu-latest job of a few seconds per push.
   push:
