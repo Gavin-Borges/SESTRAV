@@ -88,8 +88,12 @@ jobs:
       - name: Initialize CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          languages: python
-          # SEC-3. Without this input CodeQL runs only the `default` query
+          # `actions` analyses the workflow files themselves (expression
+          # injection, untrusted checkout, excessive permissions). One job for
+          # both languages, not a matrix: a matrix would rename the check, and
+          # `CodeQL Static Analysis` is a required context on ruleset 16846770.
+          languages: python, actions
+          # SEC-3. Without the input below CodeQL runs only the `default` query
           # suite. `security-extended` adds the lower-precision security
           # queries that default omits - more findings, and a higher
           # false-positive rate.

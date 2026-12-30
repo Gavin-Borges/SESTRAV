@@ -26,6 +26,8 @@ Security
   server closes the connection once the 413 is sent instead of reading on.
 - Any response the app's own middleware starts before the request body has been received
   in full, the Host check's 400 included, carries Connection: close for the same reason.
+- A 422 names what was wrong and never repeats the rejected value, which JSON can hold
+  but a JSON response cannot always carry (see _request_validation_error).
 
 Performance
 -----------
@@ -45,8 +47,11 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from fastapi import FastAPI, HTTPException, Response, status
+from fastapi import FastAPI, HTTPException, Request, Response, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger("sestrav-api")
@@ -697,6 +702,24 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(_ALLOWED_HOSTS))
 # foreign Host, uvicorn kept a keep-alive connection open and read and
 # discarded whatever body the client went on sending, without limit.
 app.add_middleware(CloseOnUnreadBodyMiddleware)
+
+
+@app.exception_handler(RequestValidationError)
+async def _request_validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """FastAPI's own 422 body, without each error's `input`.
+
+    FastAPI's default handler copies the rejected value into the response, and
+    Python's JSON parser accepts values the response encoder then refuses: a lone
+    surrogate escape, NaN or Infinity, or a deeply nested array. Measured on Python
+    3.13 with the locked fastapi 0.165.0, starlette 1.11.2 and uvicorn 0.54.0, a
+    lone surrogate, a NaN and a nested array in a /score body each raised inside
+    that handler, so a bad request was answered 500 and wrote 83 or more lines to
+    the server log, where any other invalid body is a 422 and one access-log line.
+    """
+    errors = [
+        {key: value for key, value in error.items() if key != "input"} for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
 
 
 @app.get("/health", tags=["Operations"])
