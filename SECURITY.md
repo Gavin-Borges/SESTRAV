@@ -256,7 +256,7 @@ workflows has no row here.
 | `CodeQL Static Analysis` (`security.yml`, `codeql`) | Deep SAST, `security-extended` query suite -> Security > Code scanning | **Required, twice** - the context is a required status check, and the ruleset's code-scanning rule names the `CodeQL` tool (`security_alerts_threshold: all`, `alerts_threshold: errors_and_warnings`) |
 | `Semgrep Custom Rules (blocking)` (`security.yml`, `semgrep-custom`, `semgrep-rules/`) | SESTRAV's own seven rules: the three ERROR rules in `sestrav-custom.yml` (unsafe `pickle.load`, raw `joblib.load` bypassing `load_verified_joblib`, `subprocess(..., shell=True)`) and the four recurring-defect rules in `sestrav-recurring.yml` | **Required** since 2026-12-28 - no `continue-on-error`, so any finding fails the job and holds the merge button. Until then it failed its own run without gating a merge |
 | `Semgrep Security Scan (advisory)` (`security.yml`, `semgrep`) | Registry `p/python` ruleset plus `semgrep-rules/` -> Security > Code scanning | Advisory - the scan step is `continue-on-error`, so a finding leaves this job green. It still surfaces in two places: as a code-scanning alert, and, on a pull request, in the `Semgrep OSS` check run from the `github-advanced-security` app, which a finding can turn red, as PR #418's did. That check run is not required, but it shares one check suite with the `CodeQL` check run, so a red run makes the suite conclude `failure`, and OpenSSF Scorecard's SAST check, which reads check suites rather than runs, then counts the commit as not SAST-scanned; the `semgrep-custom` job's comments in `security.yml` record this cost (code-scanning alert #87). The job does go red on a TOOLING failure: a missing or unparseable SARIF, or one carrying 0 rules, fails its assertion step, so a scan that never ran cannot upload a zero-result analysis |
-| `pip-audit Dependency Scan (advisory)` (`security.yml`, `pip-audit`; push to `main`, pull request, weekly) | CVEs in the installed `environments/requirements.lock` set, and in every tracked hash-pinned lock (`tools/audit_all_locks.py`), both audited against the OSV feed (`-s osv`) -> step log; plus a run-summary digest of the installed set from pip-audit's default PyPI feed | Advisory - the audit step itself is `continue-on-error`, but the `tools/check_lockfile_advisories.py` step after it is not, so an advisory against a package pinned in `environments/requirements.lock` fails the job red unless `environments/accepted_advisories.toml` accepts that exact (advisory, package) PAIR for that lock - `load_acceptances` keys on both, and an entry covers only the lock its optional `lock` field names, `environments/requirements.lock` when it names none - so an ID accepted for one package still fails when the same ID surfaces on a different pinned package, as does a tooling failure. Findings on packages the lock does not pin, such as the runner's own `pip`, are reported but never fail. The all-locks step judges every other tracked lock the same way, against the entries naming that lock; by owner ruling of 2026-10-17 it is `continue-on-error` until it has run green for one week, so its findings do not fail the job yet. It is not a required status check |
+| `pip-audit Dependency Scan (advisory)` (`security.yml`, `pip-audit`; push to `main`, pull request, weekly) | CVEs in the installed `environments/requirements.lock` set, and in every tracked hash-pinned lock (`tools/audit_all_locks.py`), both audited against the OSV feed (`-s osv`) -> step log; plus a run-summary digest of the installed set from pip-audit's default PyPI feed | Advisory - the audit step itself is `continue-on-error`, but the `tools/check_lockfile_advisories.py` step after it is not, so an advisory against a package pinned in `environments/requirements.lock` fails the job red unless `environments/accepted_advisories.toml` accepts that exact (advisory, package) PAIR for that lock - `load_acceptances` keys on both, and an entry covers only the lock its optional `lock` field names, `environments/requirements.lock` when it names none - so an ID accepted for one package still fails when the same ID surfaces on a different pinned package, as does a tooling failure. Findings on packages the lock does not pin, such as the runner's own `pip`, are reported but never fail. The all-locks step judges every other tracked lock the same way, against the entries naming that lock, and fails the job too since 2026-12-30; until then it was `continue-on-error`, by the owner ruling of 2026-10-17 that it first run green for one week. The job is not a required status check |
 | `Python SBOM` (`security.yml`, `python-sbom`) | Regenerates the dependency SBOM from the pinned lockfile and compares it with the committed `docs/sbom.json` and `docs/DEPENDENCY_LICENSES.md` | Advisory - fails red when either committed file is stale, or when the generated SBOM lacks any of its production sentinels (`numpy`, `pandas`, `scikit-learn`); not a required status check |
 | `dependency-review` (`dependency-review.yml`, `dependency-review`; pull requests only) | New deps introduced in a PR (`fail-on-severity: moderate`) | **Required** since 2026-12-28 (advisory before that) - a finding fails the job and holds the merge button. The job declares no `name:`, so its check context is its job id |
 | `Check lockfile freshness and hash pinning` (`dependency-lockfile-check.yml`, `lockfile-freshness`) | `tools/check_lockfile_freshness.py --check`: each `requirements*.in` pin is honoured by its compiled lockfile, and every compiled entry carries a `--hash=sha256:` pin; on a pull request authored by `dependabot[bot]`, also refuses any edit to `environments/requirements-ci-render.txt` | Advisory - red on a finding, but it runs only on pull requests that touch a file in its `paths:` filter, and it is not a required status check |
@@ -274,7 +274,7 @@ Advisory findings never block a merge on their own - none of them is a required 
 check or a code-scanning rule on `Protect Main Branch`. **Advisory does not mean never
 red.** These advisory jobs fail their own run on a finding:
 `pip-audit Dependency Scan (advisory)` (on an unaccepted advisory against a package
-pinned in `environments/requirements.lock`), `Python SBOM` (on a stale committed SBOM),
+pinned in any tracked hash-pinned lock), `Python SBOM` (on a stale committed SBOM),
 `Check lockfile freshness and hash pinning`, the three `advisory_watch.yml` jobs and
 `Content Scan of Published Refs` (tag findings in the last are reported, not failed). The `Semgrep Security Scan (advisory)` job itself
 goes red on a tooling failure only; its findings can instead turn the separate
@@ -596,8 +596,8 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     advisory against `environments/requirements.lock`, the `pip-audit` job's
     `Fail on unaccepted lockfile advisories` step fails until an entry naming the reported id
     and pointing back here is added. The all-locks step (`tools/audit_all_locks.py`) would
-    then report it against the other three locks too; that step is `continue-on-error` as of
-    2026-11-22, and once it blocks, each of those locks needs its own entry with a `lock`
+    then report it against the other three locks too; that step has failed the
+    job since 2026-12-30, so each of those locks then needs its own entry with a `lock`
     field. If Dependabot alerts on it, dismiss each alert with a reason and a comment citing
     this entry.
   - **Expiry and re-review trigger:** this acceptance lapses when `main` pins fastapi 0.163.2
@@ -826,8 +826,8 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
   - **Suppression:** none. There is no Dependabot alert to dismiss, and
     `environments/accepted_advisories.toml` gains no entry. If pip-audit reports the
     advisory against `environments/requirements-demo.txt`, the all-locks step
-    (`tools/audit_all_locks.py`) reports it; that step is `continue-on-error` as of
-    2026-11-28, and once it blocks, the lock needs an entry naming the reported id, with
+    (`tools/audit_all_locks.py`) reports it; that step has failed the job since
+    2026-12-30, so the lock then needs an entry naming the reported id, with
     `lock = "environments/requirements-demo.txt"`, pointing back here.
   - **Expiry and re-review trigger:** this acceptance lapses at 2026-12-13T13:42:23Z, 14
     days after its 30-day target, and does not renew without a new dated maintainer
@@ -1166,7 +1166,7 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     (`CVE-2026-137940`, `pillow`), one per lock above, each pointing back to this entry. The
     entry with no `lock` field covers `environments/requirements.lock` and is the one the
     fail-closed `tools/check_lockfile_advisories.py` step reads; the other three cover the
-    advisory `tools/audit_all_locks.py` step, which is `continue-on-error`. Nothing is
+    `tools/audit_all_locks.py` step, which has failed the job since 2026-12-30. Nothing is
     dismissed in the Security tab and no `--ignore-vuln` flag is used.
   - **Expiry and re-review trigger:** this acceptance lapses when Pillow publishes a release
     that the advisory's affected range excludes, or at 2027-01-21 (UTC), the end of the
