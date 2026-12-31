@@ -138,6 +138,16 @@ updates:
       # made by hand in a separate one.
       - dependency-name: "debugpy"
       - dependency-name: "tornado"
+      # Predicted and added before the PR this time, on 2026-12-30. PR #830
+      # (closed unmerged, 2026-11-02) reached python-dateutil and edited the render
+      # closure, which is the eighth PR in this pattern after #312, #396, #397, #515,
+      # #517, #569 and #571. It is pinned in environments/requirements-ci-render.txt,
+      # the hand-maintained closure, and in two compiled locks
+      # (environments/requirements-api.txt, environments/requirements-demo.txt), so it
+      # is reached transitively and no .in line gives a reviewer anything to catch.
+      # Note that the version the branch carried, 3.0.0, is itself stale: PyPI has
+      # 4.0.0 since 2026-11-01, after five quiet years at 2.9.0.post0.
+      - dependency-name: "python-dateutil"
       # Capped below 4.26 by semgrep's pin (environments/requirements-semgrep.in).
       # The weekly group bump keeps trying jsonschema 4.26.0 and fails the recompile
       # with ResolutionImpossible, leaving a permanent red Dependabot run. Bump
@@ -280,6 +290,16 @@ updates:
       # made by hand in a separate one.
       - dependency-name: "debugpy"
       - dependency-name: "tornado"
+      # Predicted and added before the PR this time, on 2026-12-30. PR #830
+      # (closed unmerged, 2026-11-02) reached python-dateutil and edited the render
+      # closure, which is the eighth PR in this pattern after #312, #396, #397, #515,
+      # #517, #569 and #571. It is pinned in environments/requirements-ci-render.txt,
+      # the hand-maintained closure, and in two compiled locks
+      # (environments/requirements-api.txt, environments/requirements-demo.txt), so it
+      # is reached transitively and no .in line gives a reviewer anything to catch.
+      # Note that the version the branch carried, 3.0.0, is itself stale: PyPI has
+      # 4.0.0 since 2026-11-01, after five quiet years at 2.9.0.post0.
+      - dependency-name: "python-dateutil"
       # Capped below 4.26 by semgrep's pin (environments/requirements-semgrep.in).
       # The weekly group bump keeps trying jsonschema 4.26.0 and fails the recompile
       # with ResolutionImpossible, leaving a permanent red Dependabot run. Bump
