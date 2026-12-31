@@ -95,7 +95,7 @@ IAV_PR8_PANEL4 = [
 CMV_AD169_PANEL4 = [
     ("P06725", "pp65"),  # UL83 lower matrix phosphoprotein - immunodominant CD8 target
     ("P13202", "IE1"),  # UL123 immediate-early antigen 1 - dominant lytic target
-    ("P16785", "pp50"),  # UL44 DNA polymerase processivity factor
+    ("P16790", "pp50"),  # UL44 DNA polymerase processivity factor
     ("P06473", "gB"),  # UL55 envelope glycoprotein B - CD8 target in primary infection
 ]
 
