@@ -17,6 +17,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **Dependabot stops proposing `python-dateutil`.** It is the eighth package to reach
+  `environments/requirements-ci-render.txt`, the hand-maintained tier-4 closure, through a
+  grouped update: PR #830 was closed unmerged on 2026-11-02 for exactly the reason #312,
+  #396, #397, #515, #517, #569 and #571 were. The name is now in both pip `ignore:` lists,
+  added before the next PR rather than after it. No pin moves. The structural fix remains the
+  path-scoped step in `dependency-lockfile-check.yml`; this list is keyed by package name, so
+  it can only ever be one name behind, as its own comment says.
 - **semgrep 1.179.0 to 1.190.0, retiring five of the seven override lines.**
   `environments/semgrep-overrides.txt` lifted the OpenTelemetry family past semgrep's own
   `opentelemetry-api~=1.37.0` for CVE-2026-114603 and CVE-2026-126360. semgrep 1.188.0 and
