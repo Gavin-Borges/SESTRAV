@@ -89,3 +89,10 @@ advisory = "GHSA-vxmw-7h4f-hqxh"
 package = "pypa/gh-action-pypi-publish"
 version = "1.14.3"
 why = "Patched text '> v1.12.4' is a range, not a release; the pin 1.14.3 is above the whole vulnerable range '<= v1.12.4'."
+
+[[acknowledged]]
+watch = "packages"
+advisory = "GHSA-m93g-h9gg-h869"
+package = "fastjsonschema"
+version = "2.22.3"
+why = "The affected-versions field is prose naming a master commit, not a version range, so no tool can decide the row. The substance IS accepted, in the register entry 'fastjsonschema: three unfixed advisories, none reachable through nbformat', which records that nbformat ships no schema carrying a format key."

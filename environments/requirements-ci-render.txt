@@ -6,6 +6,9 @@
 #     --python-version 3.13 --only-binary :all: \
 #     --platform manylinux_2_17_x86_64
 #   pip hash --algorithm sha256 /tmp/pkgs/*.whl
+# fastjsonschema is held at 2.22.3, above the ">= 2.0, < 2.22.2" range of
+# GHSA-pjxj-h9q3-8gpw (critical, 2026-12-31). The recipe above already resolves
+# the newest release; this note records why it must not be re-pinned lower.
 # packaging is held at 25.0, the version environments/requirements-ci.txt
 # pins: ci.yml's test job installs this file into the same environment, and
 # snakemake 9.27.0 and snakemake-interface-common 1.23.0 declare packaging<26.
@@ -25,9 +28,9 @@ decorator==5.3.1 \
     --hash=sha256:f47fe6fdbd2edd623ecfe36875d37aba411624e2670dd395dddae1358689bb3c
 executing==2.2.1 \
     --hash=sha256:760643d3452b4d777d295bb167ccc74c64a81df23fb5e08eff250c425a4b2017
-fastjsonschema==2.22.2 \
-    --hash=sha256:0fb3915616adac85ccfdd737d26be1089845d2019819505b42d39888458f74d4 \
-    --hash=sha256:72064e12356a7d6ef02165be2946b9abadbdf238536e07eb587e3dbaa33099cf
+fastjsonschema==2.22.3 \
+    --hash=sha256:8330c91b027dcf941efcb7b1f0998515ff95d177ea15bbabdfe8671965620901 \
+    --hash=sha256:f670b443830b75aca3f00b75949efa20f4b2a80302ec7a21505c28dd54cffd43
 ipykernel==6.29.5 \
     --hash=sha256:afdb66ba5aa354b09b91379bac28ae4afebbb30e8b39510c9690afb7a10421b5
 ipython==9.16.1 \

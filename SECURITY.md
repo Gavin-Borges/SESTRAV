@@ -1119,6 +1119,72 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     that runs a pinned action gains a write scope or `id-token: write` that the Severity
     bullet does not list, or if GitHub starts alerting on SHA-pinned actions.
 
+- **fastjsonschema: three unfixed advisories, none reachable through nbformat
+  (GHSA-4cv5-8hf8-jcq6, GHSA-36vg-4xc4-c286, GHSA-m93g-h9gg-h869):** Risk-accepted on
+  2026-12-31 (UTC) by maintainer decision, until upstream publishes a release each
+  advisory's affected range excludes. **Read the Severity note below before renewing: two of
+  the three sit above the severity band this register's own table calls risk-acceptable.**
+  - **Identifiers and source:** all three were published by the upstream maintainer
+    (`horejsek`) on 2026-12-31 (UTC) as **repository** advisories on
+    `horejsek/python-fastjsonschema`, reachable at
+    `https://github.com/horejsek/python-fastjsonschema/security/advisories/<id>`. None
+    carries a CVE id, none is in GitHub's global advisory database, and PyPI's feed reported
+    fastjsonschema 2.21.2, 2.22.1, 2.22.2 and 2.22.3 as clean on the same day. Both
+    pip-audit steps therefore pass and report nothing; `advisory_watch.yml`'s `packages` job,
+    which reads each upstream repository's own advisory listing, is the only gate that sees
+    them. A fourth advisory of the same batch, GHSA-pjxj-h9q3-8gpw (Critical, code injection
+    via an unescaped property name in boolean `dependencies`), **is fixed** and is not
+    accepted here: it lists 2.22.2 as the patched version, and the pins were raised past it
+    on 2026-12-31.
+  - **Scope:** fastjsonschema 2.22.3, PyPI's newest release, pinned in
+    `environments/requirements.lock`, `environments/requirements-ci.txt` and
+    `environments/requirements-ci-render.txt`. Every pin is transitive through `nbformat`;
+    no tracked file imports or calls fastjsonschema (`git grep -n fastjsonschema -- '*.py'`
+    returns nothing outside tests and workflow comments).
+  - **Severity:** GHSA-4cv5-8hf8-jcq6 is **Critical** (CWE-94), GHSA-m93g-h9gg-h869 is
+    **High** (CWE-1333), GHSA-36vg-4xc4-c286 is **Moderate** (CWE-436). Under
+    **Severity -> action** only a Medium is "risk-acceptable with written justification";
+    Critical requires "patch or documented mitigation before the next merge to `main`" within
+    48 hours and High "patch or mitigation within the current release cycle" within 7 days.
+    No patched release exists for any of the three, so the mitigation relied on is the
+    measured non-reachability recorded next, and this entry is that documentation. The
+    Moderate is covered by the 30-day Medium target, which from the 2026-12-31 publication
+    runs to 2027-01-30 (UTC); the other two are accepted on the strength of the measurement
+    rather than of a timetable, which is why this entry carries the earlier of the two dates.
+  - **Not reachable in SESTRAV as measured on 2026-12-31 (UTC).** fastjsonschema compiles a
+    JSON Schema into Python source and `exec()`s it; every one of these three needs something
+    in the compiled schema or in the compile call that nbformat does not supply.
+    - `nbformat/json_compat.py` calls `fastjsonschema.compile(schema)` with **no**
+      `detailed_exceptions` argument, so it keeps the default `True`.
+      GHSA-4cv5-8hf8-jcq6's own write-up states that with the default the payload does not
+      execute and that only `detailed_exceptions=False` is affected. That is the whole of
+      the Critical's trigger condition, and nothing here sets it.
+    - The only schemas compiled are the eight nbformat ships
+      (`nbformat/v3/nbformat.v3.schema.json` and `nbformat/v4/nbformat.v4*.schema.json`).
+      Measured across all eight: **zero `$id` keys**, so GHSA-36vg-4xc4-c286's colliding
+      scopes cannot exist; **zero `format` keys**, so GHSA-m93g-h9gg-h869's `email` pattern
+      is never compiled; and **no `dependencies` keyword**, so the sink of the fixed
+      GHSA-pjxj-h9q3-8gpw is absent from them as well.
+    - The schemas are shipped by nbformat and selected by notebook format version, not
+      supplied by any input SESTRAV reads. All three advisories require control over the
+      schema or the compile call; a notebook can influence only the document validated
+      against a fixed schema.
+  - **Mitigation:** none is available upstream and none is applied here. No patched release
+    exists for any of the three as of 2026-12-31 (UTC); 2.22.3 is PyPI's newest.
+  - **Suppression:** `environments/accepted_advisories.toml` gains nine entries, one per
+    (advisory, lock) above, each pointing back to this entry. GHSA-m93g-h9gg-h869's
+    affected-versions field is prose naming a master commit rather than a version range, so
+    the watch reports it UNPARSABLE and an acceptance cannot clear that row; it also has a
+    row in `environments/acknowledged_advisory_rows.toml` whose reason points here. Nothing
+    is dismissed in the Security tab and no `--ignore-vuln` flag is used.
+  - **Expiry and re-review trigger:** this acceptance lapses when upstream publishes a
+    release excluding an advisory's range, or at 2027-01-30 (UTC), whichever comes first,
+    and does not renew without a new dated maintainer decision. Re-review at once if any
+    tracked file calls fastjsonschema directly, if anything sets `detailed_exceptions=False`,
+    if nbformat starts shipping a schema carrying `$id` or `format`, if a schema from
+    outside the repository is ever compiled, or if any of the three is assigned a CVE or
+    enters GitHub's global database, at which point pip-audit will report it too.
+
 - **Pillow: ImageMath integer divide and modulo trap on INT32_MIN / -1
   (GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940):** Risk-accepted on 2026-12-29 (UTC) by maintainer
   decision, until Pillow publishes a release the advisory's affected range excludes. Per the

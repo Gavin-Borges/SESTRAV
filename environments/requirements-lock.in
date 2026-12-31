@@ -105,3 +105,13 @@ starlette>=1.11.2
 # is not in GitHub's reviewed advisory database (404 there on 2026-12-23). Pulled in
 # by sqlmodel, which snakemake requires.
 sqlalchemy>=2.0.59
+# fastjsonschema: GHSA-pjxj-h9q3-8gpw (CRITICAL, published 2026-12-31) lists 2.22.2
+# as the fix for the range ">= 2.0, < 2.22.2"; the pins here were below it. Floored
+# at 2.22.3, the newest release, which is above that range and above the fix.
+# PyPI's own feed reported every one of these versions as clean on 2026-12-31, so
+# only .github/workflows/advisory_watch.yml saw it; the pip-audit gates did not.
+# GHSA-36vg-4xc4-c286 (medium, same day) covers "<= 2.22.3" with NO patched release,
+# so it is NOT cleared by this floor and is accepted separately in
+# environments/accepted_advisories.toml. Pulled in by nbformat.
+# EXIT CONDITION: drop the floor once nbformat itself requires fastjsonschema>=2.22.3.
+fastjsonschema>=2.22.3

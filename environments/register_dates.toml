@@ -62,3 +62,8 @@ why = "Resolved: the Run Bandit step passes --ini /dev/null."
 [[undated]]
 register_entry = "No advisory signal for GitHub Actions pinned by commit SHA"
 why = "Resolved: .github/workflows/advisory_watch.yml checks the pinned actions daily."
+
+[[dated]]
+register_entry = "fastjsonschema: three unfixed advisories, none reachable through nbformat"
+due = 2027-01-30
+why = "The acceptance ends. Check for an upstream release excluding each range, or take a new dated decision; two of the three are above the band this register calls risk-acceptable."
