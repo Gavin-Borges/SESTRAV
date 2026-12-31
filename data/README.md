@@ -15,7 +15,7 @@ data/
 │
 ├── allele_aware/                      [tracked] pan-allele training subsets
 ├── archive/                           [tracked] superseded dataset versions
-├── consensus_sequences/               [tracked] reference FASTA for peptide generation
+├── consensus_sequences/               [tracked] unused reference FASTA - no code reads it
 ├── proteomes/                         [tracked] curated virus proteome panels
 ├── verify/proteomes/                  [tracked] test fixture FASTAs (verification targets)
 │
@@ -78,15 +78,20 @@ Files are versioned by source date (format: `IEDB-YYYYMMDD-*`).
 
 ## Consensus Sequences
 
-`consensus_sequences/` contains reference protein sequences used for binding matrix generation:
+`consensus_sequences/` holds reference protein sequences. **No code path in this repository
+reads this directory.** It is used neither for peptide generation nor for binding-matrix
+assembly, despite what two earlier descriptions here claimed; `models/peptide_binding_matrix_v5.csv`
+is built by `scripts/build_binding_matrix_v5.py` from the corpus, not from these files. The
+records are kept as references only:
 
 | File | Description |
 |------|-------------|
 | `EBV_*.fasta` | EBV protein consensus sequences (EBNA1, LMP1, etc.) |
-| `HPV16_*.fasta` | HPV-16 protein consensus sequences (E2, E5, E6, E7) |
+| `HPV16_*.fasta` | HPV-16 protein consensus sequences (E6, E7) |
 | `HPV18_*.fasta` | HPV-18 protein consensus sequences (E6, E7) |
 
-These FASTA files are reference protein sequences used when assembling peptide binding matrices.
+These FASTA files are reference sequences only. Nothing reads them, and no artifact derives from
+them; the panels under `data/proteomes/` are the files the pipeline actually uses.
 
 ---
 

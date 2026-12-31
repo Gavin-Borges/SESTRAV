@@ -17,6 +17,67 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Fixed
+- **The proteome fetcher now verifies what came back, not just what was asked for.**
+  `scripts/fetch_viral_proteomes.py` built its provenance sidecar from the loop variables,
+  so a wrong accession produced a sidecar that looked healthy, and nothing compared a
+  returned record's gene, length or organism against the documented value. That is the
+  mechanism behind the CMV accession corrected in the previous entry, and it left the other
+  six on-demand panels equally unguarded. Every fetch is now checked on **four independent
+  axes before anything is written** - returned accession, `GN=` gene, residue count and
+  `OX=` NCBI taxon - with the expectations carried beside each accession and measured from
+  the shipped files rather than assumed. The sidecar now records the returned identity
+  alongside the requested one.
+  **The taxon axis is the one that was not obvious and the one that matters.** An accession
+  can return the documented gene and the documented residue count and still be the wrong
+  organism. Verified against all 25 records across the seven panels: 25 verified, 0
+  failures. Verified negatively too - the guard rejects the original `P16785` response on
+  accession, gene and length at once; rejects a genuine PR8 hemagglutinin supplied where the
+  H3 record is documented, which **only** the taxon axis catches; and rejects a one-residue
+  change. Failure raises `ArtifactIntegrityError`, already a `RuntimeError` subclass the
+  fetcher's `main` catches, rather than a bare assertion `python -O` would discard. See
+  register row D45.
+- **Two panels shipped a record from a different strain than the panel claimed, and one
+  reader-facing caveat pointed the wrong way.** The influenza panel is documented as
+  uniformly A/Puerto Rico/8/1934 H1N1; its hemagglutinin `P03437` is **A/Aichi/2/1968,
+  subtype H3N2** (taxon 387139), while the other three records are PR8 (taxon 211044). The
+  subtype caveat told readers HA predictions would not generalize to H3N2 **when the shipped
+  HA is the H3N2 record** - it is inverted to state that HA predictions are H3-specific,
+  not deleted, because three of four records genuinely are PR8 and a reader needs to know
+  which is the exception. The dengue panel asserted three times that `P29991` is the New
+  Guinea C reference strain; it is **strain 16681-PDK53**, the live-attenuated derivative of
+  strain 16681, and 16681 is a different strain from NGC.
+  **No sequence is replaced, deliberately.** 197 of the 445 active corpus rows sourced to the
+  influenza panel are substrings of the H3 record and of no other record in it, and 1,000 of
+  1,855 DENV rows were cut from the 16681-PDK53 record; replacing either would leave those
+  rows unreproducible from their declared source, which is the defect D44 discloses for CMV.
+  Also corrected here: PB1-F2 documented at 90 AA against a shipped **87**, with its derived
+  9-mer window count corrected from 83 to **79**; and the HBV panel's introductory sentence,
+  which claimed uniform genotype D subtype ayw while its own table correctly disclosed one
+  genotype D subtype adw and one genotype C subtype ad. See register row D47.
+- **Three accessions in the antigen reference table named real UniProt entries for entirely
+  unrelated proteins.** `P03204`, listed as EBNA3A, is `EBNA6_EBVB9` - nuclear antigen 6,
+  which is EBNA3C. `P03205`, listed as EBNA3B, is `GP42_EBVB9` - Glycoprotein 42 at 223 aa,
+  an envelope glycoprotein documented as a latent nuclear antigen. `P06929`, listed as HPV18
+  E5, is `VE6_HPV1` - protein E6 of Human papillomavirus type 1, wrong on protein, gene and
+  virus type together. The table now names what the panels ship: `P12977`, `P03203`,
+  `P06792`. **None of the three appears in any shipped FASTA**, so unlike the CMV case there
+  is no propagation: every panel was built from the correct accession and only this reference
+  table was wrong. The EBV panel also holds **nine** records and was documented as eight; the
+  ninth, `Q04360` (ICP27 / BMLF1, 479 aa), carries the gold-standard epitope `GLCTLVAML` and
+  is now documented. The `panel8` filename is left alone because corpus rows join on it. See
+  register row D46.
+- **The EBV LMP2 reference file contained a mouse virus.**
+  `data/consensus_sequences/EBV/EBV_LMP2_P12908.fasta` held `VP2_POVMC` - minor capsid
+  protein VP2 of Murine polyomavirus, 319 aa, taxon 10637. It is replaced by the genuine
+  `LMP2_EBVB9` record (`P13285`, 497 aa), which was already in the tree in the EBV panel, so
+  no fetch was needed. Measured reach: the mislabelled file contained **zero** of v5's 250
+  unique EBV positives; the correct record contains **37**. No code path reads
+  `data/consensus_sequences/`, so nothing propagated. While there, `data/README.md` described
+  that directory as serving peptide generation in one place and binding-matrix assembly in
+  another, neither realised in code, and claimed the HPV16 files hold E2, E5, E6 and E7 where
+  only E6 and E7 exist.
+
+### Fixed
 - **The CMV panel's pp50 slot named the wrong UniProt record, and the correction orphans 180
   committed training rows.** `P16785` is `LTP_HCMVA` - large tegument protein deneddylase,
   gene UL48, 2,241 aa - while `docs/antigen_accessions.md` documented that slot as
