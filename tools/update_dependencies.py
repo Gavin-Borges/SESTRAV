@@ -181,11 +181,12 @@ LOCK_SPECS: tuple[LockSpec, ...] = (
         "3.11",
         False,
     ),
-    # overrides: every semgrep release from 1.179.0 through 1.182.1 declares
-    # mcp==1.29.0 exactly (CVE-2026-59951, fixed in 1.30.0) and
-    # opentelemetry-api~=1.37.0 (CVE-2026-114603, fixed in 1.45.1), and semgrep
-    # 1.179.0 declares wcmatch~=8.3 (CVE-2026-132276, fixed in 11.2,
-    # GHSA-5fhc-4v76-7q52, fixed in 13.0, and three more fixed by 13.0.2). See
+    # overrides: every semgrep release through 1.190.0 declares mcp==1.29.0
+    # exactly (CVE-2026-59951, fixed in 1.30.0) and wcmatch~=8.3
+    # (CVE-2026-132276, fixed in 11.2, GHSA-5fhc-4v76-7q52, fixed in 13.0, and
+    # three more fixed by 13.0.2). The OpenTelemetry family needed the same
+    # lifting until 2026-12-30, when semgrep 1.188.0's own
+    # opentelemetry-api~=1.45.2 made it unnecessary. See
     # the EPILOG and environments/semgrep-overrides.txt for why and when to
     # retire it.
     #

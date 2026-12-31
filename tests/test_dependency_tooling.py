@@ -152,18 +152,18 @@ OVERRIDDEN_SPECS = {
 }
 
 # The exact set of packages the semgrep override may lift, and nothing else:
-# mcp (CVE-2026-59951) and the five OpenTelemetry packages semgrep itself
-# declares (opentelemetry-api carries CVE-2026-114603; semgrep pins the other
-# four to the same release family, so they have to move with it), and wcmatch
+# mcp (CVE-2026-59951; semgrep still declares mcp==1.29.0 exactly) and wcmatch
 # (CVE-2026-132276, then GHSA-5fhc-4v76-7q52, then the three advisories behind
 # WCMATCH_ADVISORY_FLOOR below; semgrep declares wcmatch~=8.3).
+# The five OpenTelemetry packages were in this set until 2026-12-30. semgrep
+# 1.188.0 and later declare opentelemetry-api~=1.45.2 themselves, which met the
+# override file's own OpenTelemetry exit condition, so the bump to semgrep
+# 1.190.0 retired those five lines. The advisory floor they existed to hold is
+# still policed, by
+# test_the_semgrep_lock_pins_opentelemetry_api_at_or_above_its_advisory_fix
+# below, which is what fails if a recompile ever walks the family back.
 SEMGREP_OVERRIDDEN_PACKAGES = {
     "mcp",
-    "opentelemetry-api",
-    "opentelemetry-sdk",
-    "opentelemetry-exporter-otlp-proto-http",
-    "opentelemetry-instrumentation-requests",
-    "opentelemetry-instrumentation-threading",
     "wcmatch",
 }
 
@@ -181,8 +181,10 @@ def test_only_the_permitted_specs_compile_with_a_uv_override_file():
     # pyjwt while semgrep declared pyjwt[crypto]~=2.13.0, until semgrep 1.179.0
     # declared pyjwt[crypto]>=2.15.0,<3 and that override was retired. It was
     # reinstated for mcp and OpenTelemetry: every semgrep release from 1.179.0
-    # through 1.182.1 declares mcp==1.29.0 exactly (CVE-2026-59951, fixed in
+    # through 1.182.1 declared mcp==1.29.0 exactly (CVE-2026-59951, fixed in
     # 1.30.0) and opentelemetry-api~=1.37.0 (CVE-2026-114603, fixed in 1.45.1).
+    # The OpenTelemetry half was retired on 2026-12-30; semgrep 1.190.0 still
+    # declares mcp==1.29.0, so that half stands.
     #
     # The ci and lock specs lift docutils past snakemake's `docutils<0.23` for
     # CVE-2026-144963 and CVE-2026-144966, both fixed in 0.23.1.
@@ -227,10 +229,12 @@ def test_the_semgrep_override_lifts_exactly_its_named_set_and_states_its_exit_co
     assert len(names) == len(set(names)), f"a package is overridden twice: {names}"
     assert set(names) == SEMGREP_OVERRIDDEN_PACKAGES, names
     text = path.read_text(encoding="utf-8")
-    # One exit condition per package group: the three groups retire independently.
+    # One exit condition per package group: the groups retire independently, and
+    # OpenTelemetry's did, on 2026-12-30. A retired group keeps no exit condition.
     assert "EXIT CONDITION (mcp)" in text
-    assert "EXIT CONDITION (OpenTelemetry)" in text
     assert "EXIT CONDITION (wcmatch)" in text
+    assert "EXIT CONDITION (OpenTelemetry)" not in text
+    assert "RETIRED (OpenTelemetry)" in text
 
 
 DOCUTILS_OVERRIDE = "environments/docutils-overrides.txt"
@@ -575,7 +579,7 @@ def test_every_install_of_an_overridden_lock_skips_resolution():
     # `pip install --require-hashes -r environments/requirements-semgrep.txt`
     # exited 1 against the overridden lock and 0 with --no-deps added. It was
     # dormant while no spec set `overrides`, and is active again since the
-    # semgrep spec's mcp and OpenTelemetry override. Since the docutils override
+    # semgrep spec's mcp override. Since the docutils override
     # it checks every install of the ci and production locks as well.
     overridden = [spec for spec in LOCK_SPECS if spec.overrides]
     if not overridden:
@@ -638,9 +642,9 @@ def test_the_only_override_files_are_the_permitted_ones():
     # Guards the other half of each retirement: the root overrides.txt must not
     # return, and no override file may exist beyond the ones OVERRIDDEN_SPECS
     # names. environments/semgrep-overrides.txt was retired once (pyjwt) and
-    # reinstated for mcp and OpenTelemetry, then given wcmatch; when all three of
-    # its exit conditions (mcp, OpenTelemetry, wcmatch) are met, remove its
-    # OVERRIDDEN_SPECS entry and this test requires the file to go too.
+    # reinstated for mcp and OpenTelemetry, then given wcmatch; OpenTelemetry
+    # retired on 2026-12-30. When the two that remain (mcp, wcmatch) are met,
+    # remove its OVERRIDDEN_SPECS entry and this test requires the file to go too.
     root = pathlib.Path(update_dependencies.REPO_ROOT)
     assert not (root / "overrides.txt").exists()
     present = {

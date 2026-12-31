@@ -17,6 +17,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **semgrep 1.179.0 to 1.190.0, retiring five of the seven override lines.**
+  `environments/semgrep-overrides.txt` lifted the OpenTelemetry family past semgrep's own
+  `opentelemetry-api~=1.37.0` for CVE-2026-114603 and CVE-2026-126360. semgrep 1.188.0 and
+  later declare `opentelemetry-api~=1.45.2` themselves, which is exactly the exit condition
+  those five lines carried, so they are gone and the family resolves from semgrep's metadata
+  at 1.45.2 / 0.66b2 - closing the version span the file used to record, where the api sat at
+  1.45.2 while the exporters stayed at 1.45.1. The advisory floor is still policed, by
+  `tests/test_dependency_tooling.py`, which fails any recompile that walks the family back.
+  `mcp` and `wcmatch` stay overridden: 1.190.0 still declares `mcp==1.29.0` and
+  `wcmatch~=8.3`. The lock gains `opentelemetry-instrumentation-logging` and `structlog`,
+  which 1.190.0 requires, and loses `ruamel-yaml-clib`, which it no longer declares.
+  Measured on Linux / Python 3.11 with each lock installed `--require-hashes --no-deps`: the
+  blocking custom-rules scan ran the same 7 rules over the same 249 files with 0 findings and
+  exit 0 under 1.179.0 and 1.190.0. The advisory `p/python` scan was NOT re-run - the
+  registry is unreachable from the machine this was measured on - so that half is unmeasured,
+  as it was for the wcmatch moves.
+  **mcp 1.x ends at 1.30.0**, since the project moved to 2.x, so that exit condition can now
+  be met only by a semgrep release that adopts mcp 2.x.
 - **Four files no longer say the maintainer can bypass the required checks.** The bypass list
   of ruleset `16846770` has been empty since 2026-12-28, but comments in
   `dependency-lockfile-check.yml`, `digest_portability.yml` and
