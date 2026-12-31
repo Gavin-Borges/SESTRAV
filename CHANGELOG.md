@@ -30,7 +30,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   2026-12-30 found it on its second scheduled run, one day old. That is the third time in
   two days that GitHub's database carried an advisory PyPI's feed did not.
   GHSA-36vg-4xc4-c286 (medium, same day) covers `<= 2.22.3` with no patched release, so no
-  bump clears it; it is not addressed here.
+  bump clears it, and nor do two others the same maintainer published hours later. All three
+  are now risk-accepted: GHSA-4cv5-8hf8-jcq6 (**Critical**, arbitrary code execution from a
+  schema key, affects 2.22.3), GHSA-m93g-h9gg-h869 (**High**, quadratic backtracking in the
+  `email` format regex) and GHSA-36vg-4xc4-c286 (Moderate, `$id` scope collision bypasses
+  validation). None has a patched release.
+  **None is reachable as this repository uses the package, and that is measured rather than
+  asserted.** fastjsonschema is pinned only transitively through `nbformat`, which calls
+  `fastjsonschema.compile(schema)` with no `detailed_exceptions` argument - so the default
+  `True` stands, and the Critical fires only at `False`. The eight schemas nbformat ships are
+  the only ones compiled, and across all eight there are **zero `$id` keys**, **zero `format`
+  keys** and no `dependencies` keyword, which removes the trigger for each of the other
+  advisories including the fixed one. Nine entries in
+  `environments/accepted_advisories.toml` (three advisories x three locks) and one row in
+  `environments/acknowledged_advisory_rows.toml`, for the advisory whose affected-versions
+  field is prose and cannot be parsed, all point at a single register entry.
+  **Two of the three sit above the band SECURITY.md's own severity table calls
+  risk-acceptable**, which only a Medium is; Critical and High require a patch or a
+  documented mitigation, and with no release to move to the mitigation relied on is the
+  measured non-reachability. The register entry says so in those words rather than quietly
+  widening the policy.
   The co-install divergence baseline in `tests/test_workflow_coinstall_pin_divergence.py`
   shrinks by one: `fastjsonschema` leaves the `ci.yml:test` group, because the two files
   that job installs into one environment, `requirements-ci.txt` and

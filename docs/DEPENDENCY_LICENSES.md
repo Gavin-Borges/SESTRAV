@@ -33,7 +33,7 @@
 | dpath                                 | 2.2.0       | MIT License                                                                                         |
 | et_xmlfile                            | 2.0.0       | MIT License                                                                                         |
 | fastapi                               | 0.168.4     | MIT                                                                                                 |
-| fastjsonschema                        | 2.22.1      | BSD License                                                                                         |
+| fastjsonschema                        | 2.22.3      | BSD License                                                                                         |
 | filelock                              | 4.7.0       | MIT                                                                                                 |
 | fonttools                             | 4.63.0      | MIT                                                                                                 |
 | frozenlist                            | 1.8.0       | Apache-2.0                                                                                          |

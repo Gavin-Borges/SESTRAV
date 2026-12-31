@@ -108,3 +108,69 @@ package = "pillow"
 reason = "CVE-2026-137940 under its GHSA id: the finding and the assessment recorded above for this lock, for the watch that reads repository advisories."
 register_entry = "Pillow: ImageMath integer divide and modulo trap on INT32_MIN / -1"
 lock = "environments/requirements-demo.txt"
+
+# fastjsonschema: three advisories the maintainer published on 2026-12-31 (UTC) as
+# REPOSITORY advisories on horejsek/python-fastjsonschema. None is in GitHub's global
+# advisory database or PyPI's feed, so only .github/workflows/advisory_watch.yml reports
+# them; pip-audit does not. None has a patched release. All three are unreachable as this
+# repository uses the package - see the register entries for the measurements.
+
+[[accepted]]
+id = "GHSA-4cv5-8hf8-jcq6"
+package = "fastjsonschema"
+reason = "Arbitrary code execution from a schema key named after a code-template placeholder (CWE-94); affects 2.22.3 with no patched release. Triggers ONLY with detailed_exceptions=False, a non-default setting. fastjsonschema is reached solely through nbformat, whose json_compat.py calls fastjsonschema.compile(schema) with no detailed_exceptions argument, so the default True applies and the payload does not execute."
+register_entry = "fastjsonschema: three unfixed advisories, none reachable through nbformat"
+
+[[accepted]]
+id = "GHSA-4cv5-8hf8-jcq6"
+package = "fastjsonschema"
+reason = "Same finding and same assessment as the environments/requirements.lock entry above; this lock pins fastjsonschema via nbformat too."
+register_entry = "fastjsonschema: three unfixed advisories, none reachable through nbformat"
+lock = "environments/requirements-ci.txt"
+
+[[accepted]]
+id = "GHSA-4cv5-8hf8-jcq6"
+package = "fastjsonschema"
+reason = "Same finding and same assessment as the environments/requirements.lock entry above; this lock pins fastjsonschema via nbformat too."
+register_entry = "fastjsonschema: three unfixed advisories, none reachable through nbformat"
+lock = "environments/requirements-ci-render.txt"
+
+[[accepted]]
+id = "GHSA-36vg-4xc4-c286"
+package = "fastjsonschema"
+reason = "$id scope collision (a-b vs a_b) lets a permissive subschema overwrite a strict one, bypassing validation (CWE-436); affects <= 2.22.3 with no patched release. Reached solely through nbformat, and all eight schemas nbformat ships contain zero $id keys, so no two scopes can collide."
+register_entry = "fastjsonschema: three unfixed advisories, none reachable through nbformat"
+
+[[accepted]]
+id = "GHSA-36vg-4xc4-c286"
+package = "fastjsonschema"
+reason = "Same finding and same assessment as the environments/requirements.lock entry above; this lock pins fastjsonschema via nbformat too."
+register_entry = "fastjsonschema: three unfixed advisories, none reachable through nbformat"
+lock = "environments/requirements-ci.txt"
+
+[[accepted]]
+id = "GHSA-36vg-4xc4-c286"
+package = "fastjsonschema"
+reason = "Same finding and same assessment as the environments/requirements.lock entry above; this lock pins fastjsonschema via nbformat too."
+register_entry = "fastjsonschema: three unfixed advisories, none reachable through nbformat"
+lock = "environments/requirements-ci-render.txt"
+
+[[accepted]]
+id = "GHSA-m93g-h9gg-h869"
+package = "fastjsonschema"
+reason = "Quadratic backtracking in the draft-04 'email' format regex (CWE-1333); no patched release and the advisory's affected-versions field is prose, so the watch cannot parse it. Reached solely through nbformat, and all eight schemas nbformat ships contain zero format keys, so the email pattern is never compiled."
+register_entry = "fastjsonschema: three unfixed advisories, none reachable through nbformat"
+
+[[accepted]]
+id = "GHSA-m93g-h9gg-h869"
+package = "fastjsonschema"
+reason = "Same finding and same assessment as the environments/requirements.lock entry above; this lock pins fastjsonschema via nbformat too."
+register_entry = "fastjsonschema: three unfixed advisories, none reachable through nbformat"
+lock = "environments/requirements-ci.txt"
+
+[[accepted]]
+id = "GHSA-m93g-h9gg-h869"
+package = "fastjsonschema"
+reason = "Same finding and same assessment as the environments/requirements.lock entry above; this lock pins fastjsonschema via nbformat too."
+register_entry = "fastjsonschema: three unfixed advisories, none reachable through nbformat"
+lock = "environments/requirements-ci-render.txt"
