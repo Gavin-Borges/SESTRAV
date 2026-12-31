@@ -10,7 +10,7 @@
       "name": "IE1"
     },
     {
-      "accession": "P16785",
+      "accession": "P16790",
       "name": "pp50"
     },
     {
@@ -18,6 +18,6 @@
       "name": "gB"
     }
   ],
-  "fetched_utc": "2026-06-19T18:13:44.625490+00:00",
+  "fetched_utc": "2026-12-31T21:19:03.158252+00:00",
   "uniprot_base_url": "https://rest.uniprot.org/uniprotkb/{accession}.fasta"
 }

@@ -16,6 +16,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > `## [2.1.0] - 2026-08-07` and folded back here on 2026-08-10, and merging across it would
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
+### Fixed
+- **The CMV panel's pp50 slot named the wrong UniProt record, and the correction orphans 180
+  committed training rows.** `P16785` is `LTP_HCMVA` - large tegument protein deneddylase,
+  gene UL48, 2,241 aa - while `docs/antigen_accessions.md` documented that slot as
+  pp50 / UL44 / 433 AA and the panel tuple in `scripts/fetch_viral_proteomes.py` carried the
+  comment "UL44 DNA polymerase processivity factor" beside it. Both descriptions were right;
+  only the accession was wrong, which is what makes this a transcription error rather than a
+  choice. Corrected to `P16790` (`VPAP_HCMVA`, UL44 DNA polymerase processivity factor,
+  433 aa), read from UniProt directly before the edit rather than from a secondary source.
+  **The error was live, not cosmetic.** This repository's own pp50 epitope `VTEHDTLLY`
+  occurs in none of the four CMV records as shipped, and occurs at position 245 of `P16790`.
+  After the re-fetch `data/proteomes/CMV_AD169_panel4.fasta` totals 2,391 residues, the exact
+  sum of the four lengths the table claims; as shipped it totalled 4,199, because UL48's
+  2,241 residues stood where pp50's 433 belong.
+  **Two committed artifacts were built from the wrong record and are disclosed rather than
+  regenerated** (register row D44 carries the measurements; their disposition is a pending
+  owner decision). `data/immunogenicity_dataset_v5.csv` holds 300 rows sourced to this panel,
+  all label 0 and all `allele_matched_nonbinder`; **180 of them are substrings of `P16785`
+  and of no other record in the panel, and none of the 180 occurs anywhere in `P16790`**, so
+  they can no longer be reproduced from the file they name as their source. All 180 are
+  active: 0.506% of the 35,597-row active pool, 0.654% of its 27,542 active negatives, and
+  **none appears as a positive anywhere**, so no label contradiction arises and the rows stay
+  valid as scored non-binders - what is false is their provenance. Separately,
+  `models/v5/rf_oof_predictions_mode10.csv` carries 190 rows with `protein` `LTP_HCMVA`, 187
+  of them label 0 and **3 label 1**: positives attributed to a protein that was never meant
+  to be in the panel.
+  **No gate caught either, and that is the finding worth keeping.**
+  `tools/check_dataset_provenance.py` judges the corpus against its own sidecar, and nothing
+  in this repository relates the corpus to the proteome FASTAs it was cut from, so this swap
+  fails no check. `scripts/fetch_viral_proteomes.py` writes the *requested* accession and
+  name into the provenance sidecar without ever comparing the *returned* record's gene or
+  length against the documented value - the proximate mechanism that let a wrong accession
+  stand for six months and that leaves the other six on-demand panels equally unguarded.
+
 ### Security
 - **fastjsonschema raised to 2.22.3 in all three locks that pin it, for a critical
   advisory published the same day.** GHSA-pjxj-h9q3-8gpw (critical, 2026-12-31) lists

@@ -135,7 +135,7 @@ All sequences are derived from the **CMV strain AD169** (Human betaherpesvirus 5
 | :--- | :--- | :--- | :--- | :--- |
 | **pp65** | `P06725` | `UL83` | 561 AA | Lower matrix phosphoprotein - immunodominant CD8+ target; dominates CMV-specific T-cell pool (up to 10-20% of CD8+ T-cells in seropositive adults) |
 | **IE1** | `P13202` | `UL123` | 491 AA | Immediate-early antigen 1 - dominant CD8+ target during primary/reactivation lytic phase |
-| **pp50** | `P16785` | `UL44` | 433 AA | DNA polymerase processivity factor - documented CD8+ T-cell target in transplant recipients |
+| **pp50** | `P16790` | `UL44` | 433 AA | DNA polymerase processivity factor - documented CD8+ T-cell target in transplant recipients |
 | **gB** | `P06473` | `UL55` | 906 AA | Envelope glycoprotein B - CD8+ T-cell responses documented in primary infection and post-transplant |
 
 > [!NOTE]
