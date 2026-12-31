@@ -5,7 +5,7 @@
 | Jinja2                                | 3.1.6       | BSD License                                                                                         |
 | MarkupSafe                            | 3.0.3       | BSD-3-Clause                                                                                        |
 | PuLP                                  | 3.3.2       | MIT                                                                                                 |
-| PyYAML                                | 6.0.4       | MIT License                                                                                         |
+| PyYAML                                | 6.0.5       | MIT License                                                                                         |
 | Pygments                              | 2.20.0      | BSD-2-Clause                                                                                        |
 | SQLAlchemy                            | 2.0.59      | MIT                                                                                                 |
 | aiohappyeyeballs                      | 2.7.1       | Python Software Foundation License                                                                  |
@@ -17,7 +17,7 @@
 | appdirs                               | 1.4.4       | MIT License                                                                                         |
 | argparse-dataclass                    | 2.0.0       | MIT License                                                                                         |
 | attrs                                 | 26.1.0      | MIT                                                                                                 |
-| biopython                             | 1.88        | LicenseRef-Biopython-License-Agreement                                                              |
+| biopython                             | 1.89        | LicenseRef-Biopython-License-Agreement                                                              |
 | certifi                               | 2026.10.19  | Mozilla Public License 2.0 (MPL 2.0)                                                                |
 | charset-normalizer                    | 3.4.9       | MIT                                                                                                 |
 | click                                 | 8.4.2       | BSD-3-Clause                                                                                        |
@@ -32,7 +32,7 @@
 | docutils                              | 0.23.2      | BSD License; GNU General Public License (GPL); Public Domain                                        |
 | dpath                                 | 2.2.0       | MIT License                                                                                         |
 | et_xmlfile                            | 2.0.0       | MIT License                                                                                         |
-| fastapi                               | 0.165.0     | MIT                                                                                                 |
+| fastapi                               | 0.168.4     | MIT                                                                                                 |
 | fastjsonschema                        | 2.22.1      | BSD License                                                                                         |
 | filelock                              | 4.7.0       | MIT                                                                                                 |
 | fonttools                             | 4.63.0      | MIT                                                                                                 |
@@ -42,7 +42,7 @@
 | greenlet                              | 3.5.4       | MIT AND PSF-2.0                                                                                     |
 | h11                                   | 0.16.0      | MIT License                                                                                         |
 | humanfriendly                         | 10.0        | MIT License                                                                                         |
-| hypothesis                            | 6.170.17    | MPL-2.0                                                                                             |
+| hypothesis                            | 6.177.3     | MPL-2.0                                                                                             |
 | idna                                  | 3.18        | BSD-3-Clause                                                                                        |
 | immutables                            | 0.21        | Apache Software License                                                                             |
 | iniconfig                             | 2.3.0       | MIT                                                                                                 |
@@ -126,7 +126,7 @@
 | typing-inspection                     | 0.4.4       | MIT                                                                                                 |
 | typing_extensions                     | 4.16.0      | PSF-2.0                                                                                             |
 | urllib3                               | 2.8.1       | MIT                                                                                                 |
-| uvicorn                               | 0.54.0      | BSD-3-Clause                                                                                        |
+| uvicorn                               | 0.58.0      | BSD-3-Clause                                                                                        |
 | wrapt                                 | 2.3.0       | BSD-2-Clause                                                                                        |
 | xgboost                               | 3.2.0       | Apache Software License                                                                             |
 | xxhash                                | 3.8.1       | BSD-2-Clause                                                                                        |
