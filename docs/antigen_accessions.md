@@ -9,16 +9,27 @@ To ensure exact sequence reproducibility, the reference accessions below must be
 ## 1. Epstein-Barr Virus (EBV) Antigens
 All sequences are derived from the **EBV B95-8 strain** (Human herpesvirus 4).
 
+> [!IMPORTANT]
+> **Three accessions in this file were corrected on 2026-12-31 after reconciling every
+> row against the FASTA it names.** Two of them were in this table: `P03204`, listed as
+> EBNA3A, is in fact `EBNA6_EBVB9` (Epstein-Barr nuclear antigen 6, `GN=EBNA6`), and
+> `P03205`, listed as EBNA3B, is `GP42_EBVB9` (Glycoprotein 42, `GN=BZLF2`, 223 aa) - an
+> envelope glycoprotein documented as a latent nuclear antigen. Neither accession appears
+> in any shipped FASTA, so **nothing propagated to the corpus**: the panel was built from
+> the correct accessions throughout and only this reference table was wrong. The rows below
+> now name the accessions `data/proteomes/EBV_B95_8_panel8.fasta` actually contains.
+
 | Protein Name | UniProt Accession ID | Gene Name | Biological Role |
 | :--- | :--- | :--- | :--- |
 | **gp350** | `P03200` | `BLLF1` | Viral envelope glycoprotein (host cell entry) |
 | **EBNA1** | `P03211` | `BKRF1` | Latent nuclear antigen (viral genome replication) |
-| **EBNA3A** | `P03204` | `BLRF3`/`BERF1` | Latent nuclear antigen (transcriptional regulator) |
-| **EBNA3B (EBNA4)** | `P03205` | `BERF2a`/`BERF2b` | Latent nuclear antigen (transcriptional regulator) |
+| **EBNA3A (EBNA3)** | `P12977` | `EBNA3` | Latent nuclear antigen (transcriptional regulator); 944 AA. Corrected 2026-12-31 from `P03204`, which is EBNA6 |
+| **EBNA3B (EBNA4)** | `P03203` | `EBNA4` | Latent nuclear antigen (transcriptional regulator); 938 AA. Corrected 2026-12-31 from `P03205`, which is Glycoprotein 42 |
 | **LMP1** | `P03230` | `BNLF1` | Latent membrane protein (oncogenic driver) |
 | **LMP2A** | `P13285` | - | Latent membrane protein (blocks lytic reactivation) |
 | **BZLF1** | `P03206` | `BZLF1` | Immediate-early lytic transactivator (lytic cycle trigger) |
 | **BRLF1** | `P03209` | `BRLF1` | Immediate-early lytic transactivator (activates lytic cycle) |
+| **ICP27 homolog** | `Q04360` | `BMLF1` | mRNA export factor; 479 AA. **Added 2026-12-31**: this record ships in the panel but was undocumented. It carries the gold-standard epitope `GLCTLVAML` at position 300, so it is load-bearing rather than spurious |
 
 > [!NOTE]
 > **EBNA1 Sequence Variant:** The standard B95-8 accession `P03211` contains the glutamate (Glu) variant at the immunogenic `HPVGEADYFEY` epitope position. Retaining this specific accession is required to align with legacy clinical benchmarks.
@@ -35,14 +46,14 @@ This panel comprises key regulatory and oncogenic proteins from the high-risk st
 | **E6** | `P03126` | `E6` | HPV16 | Oncoprotein (induces p53 degradation) |
 | **E7** | `P03129` | `E7` | HPV16 | Oncoprotein (binds and inactivates pRb) |
 | **E2** | `P06790` | `E2` | HPV18 | Transcription/replication regulator |
-| **E5** | `P06929` | `E5` | HPV18 | Oncoprotein (membrane signaling interaction) |
+| **E5** | `P06792` | `E5` | HPV18 | Oncoprotein (membrane signaling interaction); 73 AA. Corrected 2026-12-31 from `P06929`, which is `VE6_HPV1` - protein E6 of Human papillomavirus type 1, a cutaneous type, not HPV18 E5 |
 | **E6** | `P06463` | `E6` | HPV18 | Oncoprotein (induces p53 degradation) |
 | **E7** | `P06788` | `E7` | HPV18 | Oncoprotein (binds and inactivates pRb) |
 
 ---
 
 ## 3. Hepatitis B Virus (HBV) Antigens
-All sequences are derived from the **HBV genotype D subtype ayw** reference strains (France/Tiollais/1979 isolate where available).
+**This panel is mixed-genotype, despite the panel name.** Two of the four records are genotype D subtype ayw (France/Tiollais/1979); `P03147` is genotype D subtype **adw** and `P03157` is genotype **C** subtype ad. The per-row Strain column below has always been accurate; this introductory sentence claimed uniform ayw until 2026-12-31 and did not match its own table. The records are left as shipped, because the corpus was cut from them.
 
 | Protein Name | UniProt Accession ID | Gene | Strain | Biological Role |
 | :--- | :--- | :--- | :--- | :--- |
@@ -111,20 +122,20 @@ All sequences are derived from the **SARS-CoV-2 Wuhan-1 reference strain** (Hu-1
 ---
 
 ## 7. Influenza A Virus (IAV) Antigens
-All sequences are derived from the **A/Puerto Rico/8/1934 (PR8) strain**, subtype H1N1, the canonical laboratory reference and vaccine manufacturing strain.
+**This panel is mixed-subtype.** NP, M1 and PB1-F2 are from the **A/Puerto Rico/8/1934 (PR8) strain**, subtype H1N1 (taxon 211044), the canonical laboratory reference and vaccine manufacturing strain. **The HA is not**: it is **A/Aichi/2/1968**, subtype **H3N2** (taxon 387139). Corrected 2026-12-31. This section previously stated that all four sequences were PR8; the HA record never was, and the corpus rows cut from it are H3-derived. The error survived six months because the gene (`HA`) and the residue count (566) in the row below were both read off the shipped file rather than from the named strain, so they agreed with it; only the organism disagreed, and nothing compared organisms. `scripts/fetch_viral_proteomes.py` now verifies the returned `OX=` taxon on every fetch.
 
 | Protein Name | UniProt Accession | Gene | Length | Biological Role |
 | :--- | :--- | :--- | :--- | :--- |
 | **NP** | `P03466` | `NP` | 498 AA | Nucleoprotein - dominant, cross-subtype conserved CD8+ target; universal vaccine candidate |
 | **M1** | `P03485` | `M` | 252 AA | Matrix protein 1 - highly conserved across H1N1 and H3N2; well-characterized CD8 target |
-| **HA** | `P03437` | `HA` | 566 AA | Hemagglutinin - H1 subtype-specific; principal neutralizing antibody target |
-| **PB1-F2** | `P0C0U1` | `PB1-F2` | 90 AA | Pathogenicity factor encoded in PB1 +1 reading frame; documented CD8 target in severe disease |
+| **HA** | `P03437` | `HA` | 566 AA | Hemagglutinin - **A/Aichi/2/1968, H3N2, not PR8**; predictions from it are H3-specific; principal neutralizing antibody target |
+| **PB1-F2** | `P0C0U1` | `PB1` | 87 AA | Pathogenicity factor encoded in the PB1 +1 reading frame; documented CD8 target in severe disease. UniProt returns `GN=PB1`; 87 AA, corrected 2026-12-31 from 90 |
 
 > [!NOTE]
-> NP and M1 are the primary cross-strain conserved targets underlying universal influenza vaccine proposals (Sridhar et al. 2013, *Nat Med*). PB1-F2 is only 90 AA in PR8 and generates a limited peptide pool (≤83 9-mer windows); treat any predictions for this protein with reduced confidence due to low training coverage. Sequences downloaded via `scripts/fetch_viral_proteomes.py` with provenance in `data/proteomes/IAV_PR8_panel4_provenance.json`.
+> NP and M1 are the primary cross-strain conserved targets underlying universal influenza vaccine proposals (Sridhar et al. 2013, *Nat Med*). PB1-F2 is only **87 AA** in PR8 and generates a limited peptide pool (**79** 9-mer windows); treat any predictions for this protein with reduced confidence due to low training coverage. Both figures are corrected here from 90 AA and ≤83 windows, which this note carried until 2026-12-31. Sequences downloaded via `scripts/fetch_viral_proteomes.py` with provenance in `data/proteomes/IAV_PR8_panel4_provenance.json`, which since 2026-12-31 records the gene, length and taxon each record actually returned alongside what was requested.
 
 > [!WARNING]
-> **Subtype Generalization Caveat.** HA predictions are H1-subtype specific and will not generalize to H3N2, H5N1, or avian influenza subtypes without retraining on subtype-appropriate sequences. NP and M1 predictions are expected to generalize across H1N1 and H3N2 but have not been formally validated on non-PR8 sequences in SESTRAV.
+> **Subtype Generalization Caveat.** **Inverted 2026-12-31.** This caveat previously said HA predictions were H1-subtype specific and would not generalize to H3N2. It pointed the wrong way: the shipped HA **is** the H3N2 record, so HA predictions from this panel are **H3-specific** and will not generalize to H1N1, H5N1 or avian subtypes without retraining on subtype-appropriate sequences. A caveat pointing the wrong way is worse than none, which is why it is corrected rather than removed. NP, M1 and PB1-F2 are genuinely PR8 (H1N1); NP and M1 are expected to generalize across H1N1 and H3N2 but have not been formally validated on non-PR8 sequences in SESTRAV.
 
 ---
 
@@ -148,7 +159,7 @@ All sequences are derived from the **CMV strain AD169** (Human betaherpesvirus 5
 
 ## 9. FASTA Configurations and Stage 1 Integration
 These accessions are consolidated into default FASTA inputs used in the Snakemake sliding-window generation:
-*   **EBV Proteome Panel (8 proteins):** [EBV_B95_8_panel8.fasta](../data/proteomes/EBV_B95_8_panel8.fasta)
+*   **EBV Proteome Panel (9 proteins):** [EBV_B95_8_panel8.fasta](../data/proteomes/EBV_B95_8_panel8.fasta) - the file name says `panel8` and the count was documented as 8 until 2026-12-31; it holds 9 records. The name is left alone because corpus rows join on it.
 *   **HPV Proteome Panel (8 proteins):** [HPV16_18_panel8.fasta](../data/proteomes/HPV16_18_panel8.fasta) (comprising 4 HPV16 and 4 HPV18 proteins)
 *   **HBV Proteome Panel (4 proteins):** [HBV_ayw_panel4.fasta](../data/proteomes/HBV_ayw_panel4.fasta)
 *   **HCV Proteome Panel (4 proteins):** [HCV_1a_panel4.fasta](../data/proteomes/HCV_1a_panel4.fasta)
