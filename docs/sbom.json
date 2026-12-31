@@ -27,7 +27,7 @@
   {
     "License": "MIT License",
     "Name": "PyYAML",
-    "Version": "6.0.4"
+    "Version": "6.0.5"
   },
   {
     "License": "BSD-2-Clause",
@@ -87,7 +87,7 @@
   {
     "License": "LicenseRef-Biopython-License-Agreement",
     "Name": "biopython",
-    "Version": "1.88"
+    "Version": "1.89"
   },
   {
     "License": "Mozilla Public License 2.0 (MPL 2.0)",
@@ -162,7 +162,7 @@
   {
     "License": "MIT",
     "Name": "fastapi",
-    "Version": "0.165.0"
+    "Version": "0.168.4"
   },
   {
     "License": "BSD License",
@@ -212,7 +212,7 @@
   {
     "License": "MPL-2.0",
     "Name": "hypothesis",
-    "Version": "6.170.17"
+    "Version": "6.177.3"
   },
   {
     "License": "BSD-3-Clause",
@@ -632,7 +632,7 @@
   {
     "License": "BSD-3-Clause",
     "Name": "uvicorn",
-    "Version": "0.54.0"
+    "Version": "0.58.0"
   },
   {
     "License": "BSD-2-Clause",

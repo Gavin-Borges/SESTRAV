@@ -17,6 +17,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **biopython 1.89, pyyaml 6.0.5, hypothesis 6.177.3, fastapi 0.168.4 and uvicorn 0.58.0**,
+  compiled through `tools/update_dependencies.py`. Dependabot proposed the same five in PR
+  #892 and its recompile dropped `setuptools==84.2.1` and `cuda-toolkit==13.0.3.0` from
+  `requirements.txt` altogether, because its pip-compile runs without `--allow-unsafe`; four
+  required checks and the freshness gate caught it ("setuptools==84.2.1 is pinned in
+  requirements.in but missing from the compiled output"), and it was closed. setuptools is
+  floored at 84.1.0 for GHSA-xmj3-9gf7-h52w, so the drop was a real regression and not a
+  cosmetic one. Recompiled here with the repo's own wrapper, exactly these five pins move,
+  across `requirements.txt`, `environments/requirements.lock` and the api, demo, ci, security
+  and semgrep locks that carry them; setuptools and cuda-toolkit are untouched. PyPI's feed
+  reports no advisory against any of the five. **No security fix is claimed**: in particular
+  uvicorn 0.58.0 does NOT bound the websockets empty-fragment path recorded in the register -
+  measured on 2026-12-30, one connection still held 200,001 empty fragments open under both
+  0.54.0 and 0.58.0 - so that acceptance and its re-review triggers stand unchanged.
 - **Dependabot stops proposing `python-dateutil`.** It is the eighth package to reach
   `environments/requirements-ci-render.txt`, the hand-maintained tier-4 closure, through a
   grouped update: PR #830 was closed unmerged on 2026-11-02 for exactly the reason #312,

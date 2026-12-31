@@ -13,8 +13,8 @@
 # (SEEDED_SPECS in tools/update_dependencies.py), so the transitive dependencies
 # it shares with requirements.txt keep the versions CI tests.
 # tests/test_images_install_only_hashed_dependencies.py enforces all of this.
-biopython==1.88
-fastapi==0.165.0
+biopython==1.89
+fastapi==0.168.4
 joblib==1.6.0
 jsonschema==4.26.0
 matplotlib==3.11.2
@@ -24,7 +24,7 @@ numpy==2.4.6
 openpyxl==3.1.5
 pandas==3.0.3
 pydantic==2.14.4
-pyyaml==6.0.4
+pyyaml==6.0.5
 requests==2.34.2
 scikit-learn==1.8.0
 scipy==1.17.1
@@ -32,7 +32,7 @@ setuptools==84.2.1
 shap==0.51.0
 streamlit==1.66.1
 torch==2.13.0
-uvicorn==0.54.0
+uvicorn==0.58.0
 xgboost==3.2.0
 
 # python-multipart: GHSA-2mhv-3mch-9wvq (low), GHSA-qj86-fwff-p8c8 and GHSA-v2qr-c7qm-5hwr
