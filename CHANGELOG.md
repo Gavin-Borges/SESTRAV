@@ -17,6 +17,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **Four files no longer say the maintainer can bypass the required checks.** The bypass list
+  of ruleset `16846770` has been empty since 2026-12-28, but comments in
+  `dependency-lockfile-check.yml`, `digest_portability.yml` and
+  `lock_manifest_coverage.yml`, and the Branch-Protection row of
+  `docs/SCORECARD_REMEDIATION.md`, still gave the old bypass as a live fact. Each now states
+  the reason that still holds; no trigger or check changes. The disabled
+  `tools/apply_protection.sh` gets the same dates.
+- **No workflow expands a template inside a script.** `docker.yml` and `fuzzing.yml` were the
+  last two to write `${{ ... }}` into a `run:` block; both now pass the values through `env`.
+  Neither value was attacker-controlled. A new test keeps it that way.
 - **An unaccepted advisory in any lock now fails the `pip-audit` job.** The step that
   audits every tracked lock (`tools/audit_all_locks.py`) was `continue-on-error`, by an owner
   ruling of 2026-10-17 that it first run green for one week. It found nothing on any run on

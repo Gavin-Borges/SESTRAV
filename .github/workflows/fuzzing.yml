@@ -108,9 +108,10 @@ jobs:
         # broaden the example space across weekly runs.
         env:
           HYPOTHESIS_MAX_EXAMPLES: ${{ github.event_name == 'schedule' && '1000' || '200' }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           SEED=''
-          [ "${{ github.event_name }}" != "schedule" ] && SEED='--hypothesis-seed=0'
+          [ "$EVENT_NAME" != "schedule" ] && SEED='--hypothesis-seed=0'
           python -m pytest tests/test_fuzz.py -v \
             --tb=short \
             -p hypothesis \

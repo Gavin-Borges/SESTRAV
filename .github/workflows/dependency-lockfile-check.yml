@@ -10,12 +10,11 @@ name: Dependency Lockfile Freshness
 # which regresses OpenSSF Scorecard's Dangerous-Workflow check, and a
 # GITHUB_TOKEN-authored push does not re-trigger this repo's required status
 # checks, so the relocked commit would sit at head with none of the required
-# contexts reported against it. For anyone without bypass that is a merge button
-# pending forever, not a merge; but ruleset 16846770 grants the repository-admin
-# role always-bypass and the sole maintainer holds it, so the realistic outcome
-# is an untested commit merged by a bypass click rather than a blocked PR. That
-# is the security objection, and it is why the design was rejected. This
-# workflow only
+# contexts reported against it. Nobody can bypass ruleset 16846770 (its bypass
+# list has been empty since 2026-12-28), so that merge button would stay blocked
+# until a person pushed again, which is the work the automation was meant to
+# save. Until that date the repository-admin role could bypass it, and the risk
+# was an untested commit merged by a click. This workflow only
 # ever reads the checked-out PR branch and reports; the maintainer
 # regenerates and pushes the lockfile themselves, as a signed, DCO-compliant
 # commit that re-triggers every required check.

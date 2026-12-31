@@ -50,9 +50,11 @@ on:
   pull_request:
     branches:
       - main
-  # Push to main is deliberate and NOT redundant. Ruleset 16846770 grants the
-  # repository-admin role always-bypass and the sole maintainer holds it, so a
-  # merge can land on main without the pull_request run ever having reported.
+  # Push to main is deliberate and NOT redundant. The required check reports on a
+  # pull request's head, so only this run measures main's own tip, where two
+  # pull requests that each passed can disagree once both are merged. (Until
+  # 2026-12-28 there was a second reason: the repository-admin role could bypass
+  # ruleset 16846770. Its bypass list is now empty.)
   push:
     branches:
       - main

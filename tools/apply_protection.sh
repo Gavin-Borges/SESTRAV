@@ -53,14 +53,15 @@
 #
 #   4. WRONG BYPASS ACTOR.
 #      The old payload added the owner as actor_type "User" with the
-#      numeric user id. Live uses actor_type "RepositoryRole" with
-#      actor_id 5 (repository admin).
+#      numeric user id. Live used actor_type "RepositoryRole" with
+#      actor_id 5 (repository admin) when this was written. The live
+#      bypass list has been EMPTY since 2026-12-28.
 #
 #   5. EXTRA RULE NOT IN LIVE.
 #      The old payload added `require_linear_history`, which the live
-#      ruleset does not have. Because rulesets are additive, adding it
+#      ruleset did not have then (it did when re-read 2026-12-30). Because rulesets are additive, adding it
 #      would have started rejecting the merge commits this repo
-#      actually uses (see merge commits a1a8fe8, d00754e).
+#      used at the time (see merge commits a1a8fe8, d00754e).
 #
 # WHY THIS WAS NOT SIMPLY CORRECTED AND LEFT RUNNABLE
 #   Updating a ruleset is a full replace (PUT), so any field the

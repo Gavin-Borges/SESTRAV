@@ -80,9 +80,14 @@ jobs:
       # that also proves the push succeeded. On a dispatch run it is already in the
       # local daemon from `load`, and pulling would fail because nothing was pushed.
       - name: Smoke-test image
+        # Values reach the script through env, never by template expansion into its text:
+        # this job holds `packages: write`. Neither is attacker-controlled today.
+        env:
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          IMAGE=$(echo "${{ steps.meta.outputs.tags }}" | head -1)
-          if [ "${{ github.event_name }}" = "push" ]; then
+          IMAGE=$(printf '%s\n' "$IMAGE_TAGS" | head -1)
+          if [ "$EVENT_NAME" = "push" ]; then
             docker pull "$IMAGE"
           fi
           docker run --rm "$IMAGE" info
