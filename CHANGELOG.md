@@ -17,6 +17,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
 ### Security
+- **fastjsonschema raised to 2.22.3 in all three locks that pin it, for a critical
+  advisory published the same day.** GHSA-pjxj-h9q3-8gpw (critical, 2026-12-31) lists
+  2.22.2 as the fix for the range `>= 2.0, < 2.22.2`; `environments/requirements-ci.txt`
+  pinned 2.21.2 and `environments/requirements.lock` pinned 2.22.1, both inside it, while
+  `environments/requirements-ci-render.txt` pinned 2.22.2, outside it. All three now pin
+  2.22.3, the newest release. It is transitive through `nbformat` in every case, so the two
+  compiled locks carry a floor with its exit condition and the hand-maintained tier-4
+  closure records why it must not be re-pinned lower.
+  **Only `advisory_watch.yml` saw this.** PyPI's own feed reported 2.21.2, 2.22.1, 2.22.2
+  and 2.22.3 as clean on 2026-12-31, so both pip-audit gates passed; the watch added on
+  2026-12-30 found it on its second scheduled run, one day old. That is the third time in
+  two days that GitHub's database carried an advisory PyPI's feed did not.
+  GHSA-36vg-4xc4-c286 (medium, same day) covers `<= 2.22.3` with no patched release, so no
+  bump clears it; it is not addressed here.
+  The co-install divergence baseline in `tests/test_workflow_coinstall_pin_divergence.py`
+  shrinks by one: `fastjsonschema` leaves the `ci.yml:test` group, because the two files
+  that job installs into one environment, `requirements-ci.txt` and
+  `requirements-ci-render.txt`, moved UP to the same 2.22.3 and now agree.
 - **biopython 1.89, pyyaml 6.0.5, hypothesis 6.177.3, fastapi 0.168.4 and uvicorn 0.58.0**,
   compiled through `tools/update_dependencies.py`. Dependabot proposed the same five in PR
   #892 and its recompile dropped `setuptools==84.2.1` and `cuda-toolkit==13.0.3.0` from

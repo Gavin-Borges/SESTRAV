@@ -82,9 +82,13 @@ KNOWN_DIVERGENCES: dict[str, frozenset[str]] = {
         "annotated-types", "charset-normalizer", "idna",
         "packaging",
     }),
+    # fastjsonschema left this group on 2026-12-31: requirements-ci.txt moved UP from
+    # 2.21.2 to 2.22.3 to clear GHSA-pjxj-h9q3-8gpw (critical), and
+    # requirements-ci-render.txt moved up from 2.22.2 to the same 2.22.3, so the two
+    # files this job co-installs now agree.
     "ci.yml:test": frozenset({
         "annotated-types", "charset-normalizer",
-        "fastjsonschema", "idna", "nbformat", "packaging",
+        "idna", "nbformat", "packaging",
         "pygments", "rpds-py", "traitlets",
     }),
     "fuzzing.yml:fuzz": frozenset({
