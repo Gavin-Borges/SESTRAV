@@ -48,7 +48,6 @@ import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from src.artifact_guard import guard_planned_paths
 from src.ml_utils import MultiStratifiedKFold, PeptideGroupedKFold, pin_serial_scoring
-from xgboost import XGBClassifier
 from joblib import dump
 
 from src.artifact_integrity import (
@@ -112,6 +111,42 @@ RECOGNIZED_FEATURE_MODES: tuple[int | str, ...] = (
     "30_esm",
     "30_graph",
 )
+
+
+def _xgb_classifier_cls() -> type:
+    """Return the XGBClassifier class, importing xgboost at the point of use.
+
+    Deferred rather than imported at module scope so that importing this module
+    does not require xgboost to be installed. This module is also the home of
+    the prepare_features_* builders, planned_artifact_paths and
+    training_provenance_fields, which the read-only verifiers and the results
+    guards reach without fitting anything, and 22 non-test modules import it.
+    A module-scope ``from xgboost import XGBClassifier`` therefore made the
+    whole module unimportable wherever the package is absent: measured on an
+    environment without it, 20 of pytest's 56 collection errors traced to that
+    one line, and pytest reported "Interrupted: 56 errors during collection"
+    and ran nothing at all.
+
+    This does NOT make xgboost optional to training. It stays a declared core
+    dependency (``xgboost>=2.0.0`` in pyproject.toml) because the production
+    model is an RF/XGB ensemble, and the only two callers of this function are
+    both on the training path: a run that reaches them without the package is
+    refused here, by name and with the install route, instead of dying at
+    import time before argparse has validated a single argument.
+    """
+    try:
+        from xgboost import XGBClassifier
+    except ImportError as exc:
+        raise ImportError(
+            "xgboost is required to train the XGBoost half of the RF/XGB "
+            "ensemble and is not installed. It is a declared core dependency "
+            "(xgboost>=2.0.0 in pyproject.toml, pinned in requirements.txt); "
+            "install it with: pip install --no-deps --require-hashes -r "
+            "requirements.txt. The rest of this module (the prepare_features_* "
+            "builders, planned_artifact_paths, training_provenance_fields) "
+            "needs no XGBoost and is unaffected."
+        ) from exc
+    return XGBClassifier
 
 
 def prepare_features(df, include_binding=False, binding_col="binding_score"):
@@ -1249,6 +1284,13 @@ def train_models(
     print("  Mean:  " + "  ".join(f"{k}={v:.4f}" for k, v in rf_avg.items()))
     print("  Stdev: " + "  ".join(f"{k}={v:.4f}" for k, v in rf_std.items()))
 
+    # Resolved here rather than at module scope (see _xgb_classifier_cls) and
+    # deliberately at this point in the function: every argument check, the
+    # artifact-overwrite guard and the RandomForest CV above keep raising their
+    # own errors first, and a run without the package is refused before the
+    # first artifact is written, since nothing is dumped until below.
+    xgb_model_cls = _xgb_classifier_cls()
+
     print(f"\n{'=' * 60}")
     print(f"XGBoost {n_cv_folds}-fold cross-validation:")
     print(f"{'=' * 60}")
@@ -1256,7 +1298,7 @@ def train_models(
         X,
         y,
         metadata,
-        XGBClassifier,
+        xgb_model_cls,
         xgb_kwargs,
         n_splits=n_cv_folds,
         random_state=random_state,
@@ -1294,7 +1336,7 @@ def train_models(
     dump(rf_final, rf_path)
     print(f"  RandomForest saved to {rf_path}")
 
-    xgb_final = XGBClassifier(**xgb_kwargs)
+    xgb_final = xgb_model_cls(**xgb_kwargs)
     xgb_final.fit(X, y)
     # Pinned before dump for the same reason as the forest above: nthread is
     # pickled with the booster, so an unpinned artifact would carry nthread=-1
