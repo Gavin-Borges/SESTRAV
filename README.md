@@ -8,10 +8,10 @@
 
 The system is organized as two model tracks under a single reproducible Snakemake workflow:
 
-- **Production track (validated):** a Random Forest / XGBoost ensemble over a 31-feature structural representation (canonical `mode_31`). This is the maintained, benchmarked scorer.
+- **Production track (validated):** a Random Forest / XGBoost ensemble over a 31-feature representation (canonical `mode_31`). This is the maintained, benchmarked scorer.
 - **Research track (gated):** a graph neural network (GINEConv + ESM-2 residue embeddings) that fuses a peptide residue graph with the same physicochemical features. It is the v2.0 forward architecture and is held to explicit promotion gates before it can become canonical.
 
-SESTRAV carries the OpenSSF Best Practices **Passing** badge (project 13191), which is the project's intended terminal tier - Silver and Gold require multi-person criteria that a solo-maintained project cannot meet (see Security and Compliance Posture). All results reported here are computational; no wet-lab efficacy is claimed. The end-to-end design is documented in [`ARCHITECTURE.md`](ARCHITECTURE.md).
+SESTRAV carries the OpenSSF Best Practices **Passing** badge (project 13191), which is the project's intended terminal tier - Silver and Gold require multi-person criteria that a solo-maintained project cannot meet (see Security and Compliance Posture). All results reported here are computational; no wet-lab efficacy is claimed. **Scope of "Structural" in the project name:** physicochemical features at defined TCR-contacting positions, serving as a computationally tractable proxy for structural discrimination. Features are sequence-derived, not 3D structural data (`docs/claims_register.md` HD3). The end-to-end design is documented in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ### Start here
 
@@ -40,7 +40,7 @@ SESTRAV carries the OpenSSF Best Practices **Passing** badge (project 13191), wh
 | Open source, pip-installable | Open source; `pip install .` from source (not yet on PyPI - `ROADMAP.md`) | Open source (GPL-2.0); not pip-installable - Docker/Singularity or a webserver | Academic/non-commercial license only; not pip-installable - precompiled binary or build-from-source | Academic license; closed source | ✓ |
 | Cryptographic dataset governance (freeze mode) | ✓ | ✗ | ✗ | ✗ | ✗ |
 | OpenSSF Passing badge | ✓ | ✗ | ✗ | ✗ | ✗ |
-| Antigen processing as training features | `feature_mode=33` | ✓ | ✗ - binding + physicochemical + length only (PRIME2.0's 28-node input layer carries no proteasomal-cleavage or TAP feature) | ✗ | ✗ - NetChop/NetMHCstabPan run as optional post-hoc annotation on already-ranked output, not as input to a trained scorer |
+| Antigen processing as training features | `feature_mode=33` (**mock scores**, D18) | ✓ | ✗ - binding + physicochemical + length only (PRIME2.0's 28-node input layer carries no proteasomal-cleavage or TAP feature) | ✗ | ✗ - NetChop/NetMHCstabPan run as optional post-hoc annotation on already-ranked output, not as input to a trained scorer |
 | Graph Neural Network scorer | ✓ (v2.3 GINEConv+ESM-2; research/ensemble component) | ✗ | ✗ | ✗ | ✗ |
 | Pan-allele training | ✗ - ten fixed HLA-A/-B binding columns; allele identity is not a model feature, so the production model is allele-blind. A `feature_mode=166` allele-aware track exists but was not adopted (`ROADMAP.md`), and its pocket features are under review - see claims register D30 | ✓ - pan-HLA-I predictions (allele identity is not a direct model input; abstracted through upstream MHCflurry2/NOAH) | Partial - trained/validated on an expanding but still finite HLA-I allele list; its MixMHCpred binding feature is itself pan-allele | ✓ | N/A - trains no binding model; wraps third-party predictors whose allele coverage differs between them (PMC7056579) |
 | Multi-virus support | 9 viruses (v5 active), each a separately-validated within-virus panel - not cross-virus transfer, see LOO below: CMV, EBV, HBV, HCV, HPV, HIV-1, IAV, DENV, SARS-CoV-2 | Limited - only SARS-CoV-2 explicitly named/validated | Limited - trained mainly on tumor neoepitopes; validated prospectively on SARS-CoV-2 only | Pan-pathogen (see note below - this cell is flagged unresolved) | Tumor |
@@ -302,10 +302,16 @@ Stage 4 auto-detects the appropriate feature set for each trained model.
 
 The input training data for SESTRAV contains severe biological biases inherent to public datasets (like IEDB). A quantitative breakdown of these taxonomic and topological skews is detailed in the data bias audit (internal document; key findings summarized below).
 
-* **Taxonomic skew:** EBV 68.13%, HPV16 30.88%, HPV11 1.00%.
-* **Length skew:** 9-mer peptides 64.74%.
+* **Taxonomic skew (v3 dataset):** EBV 68.13%, HPV16 30.88%, HPV11 1.00%.
+* **Length skew (v3 dataset):** 9-mer peptides 64.74%.
 
-To prevent machine learning models from over-indexing on EBV-specific anchor motifs and 9-mer length preferences (which would lead to poor generalization on minority taxa like HPV11 or non-canonical peptide lengths), the `compute_sample_weights()` function in [features.py](src/features.py) is **CRITICAL**. It dynamically calculates sample weights to up-weight minority taxa and non-9-mer peptides during model training, balancing the learning signal and ensuring robust pan-viral performance.
+**Scope label added 2027-01-01: the percentages above describe the v3 corpus, not the v5
+corpus the canonical track now trains on.** They were published here unscoped inside a
+section about current behaviour, and an external reader took them for the shipped corpus.
+No v5 replacement figure is stated here; read the composition of the shipped corpus off
+`data/immunogenicity_dataset_v5.csv` rather than off this block.
+
+The `compute_sample_weights()` function in [features.py](src/features.py) computes per-sample weights that up-weight minority taxa and non-9-mer peptides, as the intended mitigation for over-indexing on EBV-specific anchor motifs and 9-mer length preferences at the expense of minority taxa such as HPV11 and non-canonical peptide lengths. **It is off by default and, when enabled, reaches the cross-validation folds only.** *Corrected 2027-01-01:* this paragraph previously called the function **CRITICAL** and described it as up-weighting those rows "during model training", which described neither its default nor its reach. `use_sample_weights` defaults to `False` in `train_models` (`src/train_classifier.py`) and is set only by the opt-in `--sample-weights` flag, so an unflagged run computes no weights at all; the weight vector then goes to `_cross_validate`, whose per-fold `model.fit(..., sample_weight=...)` is the only weighted fit in the script. The final refits on the full training pool call `fit(X, y)` with no `sample_weight`, so **the serialized estimators and every published feature-importance table are unweighted** whether or not the flag was set. No published figure changes: the certified ledger figures were produced unweighted already, and the `--sample-weights` spelling in the Quick Start training block is flagged there as not matching the certified ledger command. Residual imbalance is handled by `class_weight="balanced"` for the forest and `scale_pos_weight` for the booster, which are always on (see ARCHITECTURE.md, class-imbalance and bias handling).
 
 ## Quick Start
 

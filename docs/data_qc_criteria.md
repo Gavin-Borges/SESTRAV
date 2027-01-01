@@ -23,7 +23,7 @@
 | Check | Rule |
 |-------|------|
 | Feature count | 22 per peptide in legacy mode (21 for training), 30 in canonical mode (20 physico + 10 allele binding) |
-| Position overlap | p7/p8 zero-imputed when overlapping p6 or C-terminal anchor (8-mers) |
+| 8-mer p7/p8 | p7 zero-imputed on overlap (index 5 = p6, `p7_idx > 5` fails); p8 index 6 neither overlaps p6 nor reaches the anchor, excluded only by the leading `p7_valid and` |
 | Missing values | None allowed; all amino acid lookups have defaults |
 | Binding score | Set to 0.0 during training; real MHCflurry values during inference |
 

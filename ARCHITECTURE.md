@@ -159,10 +159,19 @@ peptide length, which acts as a critical mediating variable.
 | Allele-aware (166) | 166 | Legacy `mode_30` base + 136 HLA pocket pseudo-sequence features (no length) | Pan-allele modeling |
 
 **Class-imbalance and bias handling.** IEDB-derived data is taxonomically and length
-skewed (EBV and 9-mers dominate). `compute_sample_weights()` up-weights minority taxa and
-non-9-mer lengths during training to prevent the model from over-indexing on EBV anchor
-motifs. SMOTE is explicitly disallowed (it degrades AUC empirically); imbalance is handled
-by sample weights for the tree ensembles and by inverse-frequency `pos_weight` with
+skewed (EBV and 9-mers dominate). `compute_sample_weights()` (`src/features.py`) can
+up-weight minority taxa and non-9-mer lengths, but it is **off by default** and, when
+enabled, reaches the **cross-validation folds only**. *Corrected 2027-01-01:* this
+paragraph previously read as an unconditional training step, which overstated both its
+default and its reach. `use_sample_weights` defaults to `False` in `train_models`
+(`src/train_classifier.py`) and is set only by the opt-in `--sample-weights` flag; the
+weight vector then goes to `_cross_validate`, whose per-fold
+`model.fit(..., sample_weight=...)` is the only weighted fit in the script. The final
+refits on the full training pool call `fit(X, y)` with no `sample_weight`, so **the
+serialized estimators and every published feature-importance table are unweighted**
+whether or not the flag was set. SMOTE is explicitly disallowed (it degrades AUC
+empirically); residual imbalance is handled by `class_weight="balanced"` for the forest
+and `scale_pos_weight` for the booster, and by inverse-frequency `pos_weight` with
 `BCEWithLogitsLoss` for the neural tracks.
 
 ---
@@ -578,7 +587,7 @@ gaps are the same multi-person criteria plus per-file SPDX/copyright headers
 |---|---|
 | `pipeline.smk`, `config.yaml` | Snakemake workflow and run configuration |
 | `functions/` | Stage 1 (peptide generation) and Stage 2 (binding prediction) |
-| `src/features.py` | TCR-contact physicochemical feature extraction and sample weighting |
+| `src/features.py` | TCR-contact physicochemical feature extraction and `compute_sample_weights()`; sample weighting is off by default and reaches the cross-validation folds only (section 4) |
 | `src/train_classifier.py` | RF / XGBoost training, OOF evaluation, quarantine filtering |
 | `src/gnn/` | GNN graph builder (`graph_builder.py`) and models (`models.py`) |
 | `src/train_gnn.py` | GNN training (v1 dense-adjacency and v2.3 GINEConv paths); peptide-grouped CV, writes the self-describing OOF artifact |

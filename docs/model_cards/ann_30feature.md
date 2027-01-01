@@ -18,6 +18,7 @@ status: historical-v3
 - **Version:** SESTRAV v2.0 (ANN benchmark module)
 - **Primary Use:** Scoring the relative immunogenicity of peptide candidates presented by MHC Class I molecules.
 - **Input Features (30):** 20 TCR-facing physicochemical features + 10 multi-allele MHCflurry presentation scores.
+- **"Structural" scope (mandatory qualifier, `docs/claims_register.md` HD3):** Physicochemical features at defined TCR-contacting positions, serving as a computationally tractable proxy for structural discrimination. Features are sequence-derived, not 3D structural data.
 - **Output:** A continuous probability score [0.0 - 1.0].
 
 ## Intended Use

@@ -8,12 +8,12 @@ This directory contains all input datasets, reference sequences, and archives fo
 
 ```
 data/
-├── immunogenicity_dataset_v3.csv      [tracked] canonical training dataset
+├── immunogenicity_dataset_v3.csv      [tracked] legacy v3 corpus, superseded by v5
 ├── immunogenicity_dataset_v4_schema.json [tracked] v4 schema spec
 ├── antigen_processing_cache.csv       [tracked] MOCK cleavage/transport scores, not real NetChop/TAPreg (D18)
 ├── README.md                          [tracked] this file
 │
-├── allele_aware/                      [tracked] pan-allele training subsets
+├── allele_aware/                      [tracked] ten-allele HLA class I subsets (non-production)
 ├── archive/                           [tracked] superseded dataset versions
 ├── consensus_sequences/               [tracked] unused reference FASTA - no code reads it
 ├── proteomes/                         [tracked] curated virus proteome panels
@@ -35,18 +35,19 @@ script to regenerate locally. See the `scripts/` docstrings for exact commands.
 
 | File | Version | Records | Description |
 |------|---------|---------|-------------|
-| `immunogenicity_dataset_v3.csv` | v2.0.0-alpha | 720 peptides (506 pos / 214 neg) | **Canonical training dataset.** Used by all training, evaluation, and validation modules. Source: curated IEDB records (IEDB-20260521-EXPANDED-v2.1). SHA256 checksum in `config.yaml` under `dataset_governance`. |
+| `immunogenicity_dataset_v5.csv` | v5 (`dataset_mode: v5_iedb_negatives_merge`) | see `docs/data_registry.md`, "v5 Build Log" | **Canonical training dataset.** The corpus `config.yaml` names in `training_dataset`, and the file whose digest `dataset_governance.provenance.checksum` pins; `tools/check_dataset_provenance.py` verifies that pin against `data/immunogenicity_dataset_v5_provenance.json`. |
+| `immunogenicity_dataset_v3.csv` | v2.0.0-alpha | 720 peptides (506 pos / 214 neg) | **Legacy corpus, superseded by `immunogenicity_dataset_v5.csv`.** It is not the training input and its digest is not the one `dataset_governance` pins. Still read by the v3-era paths only: `src/h2_tier_a_evaluation.py`'s Tier A default, `scripts/regenerate_binding_matrix_v3.py`, `scripts/build_dataset_v4.py` and `scripts/regenerate_shareout_pngs.py`. Source: curated IEDB records (IEDB-20260521-EXPANDED-v2.1). |
 
-> **This is the file all pipeline and training commands should reference.** The root-level
-> `immunogenicity_dataset.csv` has been removed; the canonical path is
-> `data/immunogenicity_dataset_v3.csv`.
+> **The canonical path is `data/immunogenicity_dataset_v5.csv`**, the value `config.yaml`
+> carries in `training_dataset` and `pipeline.smk` reads into `TRAINING_DATASET`. The
+> root-level `immunogenicity_dataset.csv` has been removed; v3 is kept as the legacy corpus.
 
 ### Dataset Governance
 
 Version governance metadata (version, provenance timestamp, source databases, checksum, QC
 thresholds) is embedded in `config.yaml` under the `dataset_governance` key. In
-`freeze_mode: true`, the pipeline enforces a SHA256 checksum match against this file before
-proceeding.
+`freeze_mode: true`, the pipeline enforces a SHA256 checksum match against the dataset handed to
+it, which `rule qc_dataset` takes from `TRAINING_DATASET`: the v5 corpus, not the v3 file.
 
 ### Dataset Version History
 
@@ -54,7 +55,7 @@ proceeding.
 |---------|------|---------|-------|
 | v1 (archived) | `archive/immunogenicity_dataset_v1_archived.csv` | ~407 peptides | Original dataset; 5.58:1 class ratio |
 | v2 (archived) | `archive/immunogenicity_dataset_v2.csv` | ~720 peptides | Intermediate expansion; superseded |
-| v2.0.0-alpha (canonical) | `immunogenicity_dataset_v3.csv` | 720 peptides | Current canonical; 2.36:1 class ratio |
+| v2.0.0-alpha (superseded) | `immunogenicity_dataset_v3.csv` | 720 peptides | Superseded by `immunogenicity_dataset_v5.csv`; 2.36:1 class ratio |
 
 ---
 
@@ -71,7 +72,14 @@ proceeding.
 
 ## Allele-Aware Subset
 
-`allele_aware/` contains a pan-allele training subset with HLA pseudo-sequence features.
+`allele_aware/` contains a ten-allele HLA class I training subset with HLA pocket
+pseudo-sequence features. It is not production input: no pipeline rule and no `config.yaml`
+key reads it, and it is reached only by handing it to `src/train_classifier.py` with
+`--feature-mode 166`. `ROADMAP.md` records that track as built and evaluated but not
+adopted, and the production model is allele-blind - no allele-identity column enters a
+production feature vector (`docs/claims_register.md` D29). The pocket features in the
+tracked files are the pre-correction, degenerate ones and are under review
+(`docs/claims_register.md` D30).
 Files are versioned by source date (format: `IEDB-YYYYMMDD-*`).
 
 ---
