@@ -5,7 +5,7 @@ This roadmap describes the project's intended direction for at least the next
 with research findings and contributor availability. Progress is tracked in
 GitHub Issues and reflected in `CHANGELOG.md`.
 
-_Last updated: 2026-09._
+_Last updated: 2026-12._
 
 ## Near term (0-3 months)
 
@@ -297,6 +297,23 @@ _Last updated: 2026-09._
   `docs/paper.md` (**D30**). Repairing the featurization would also leave the
   "pan-allele" description inaccurate, so the work worth doing is the descriptive
   language D30 gates, not the featurization itself.
+- **Expansion candidate portfolio - audited 2026-12-31, nothing promoted.** A proposed
+  17-item dry-lab expansion portfolio - artifact caching, a pluggable structure backend,
+  evaluation-harness changes, standards-shaped provenance emission, and several new
+  feature sets - was audited against this tree and recorded in
+  `docs/proposals/2026_expansion_candidate_audit.md`. **No item from it is scheduled, and
+  this entry promotes none:** an item earns a line of its own here when it is promoted,
+  not when it is audited. The audit declines or merges most of the portfolio, and finds
+  five blocking prerequisites as audited on 2026-12-31, all of them ahead of the portfolio
+  and none of them a feature. Two are worth naming here because they bear on numbers this
+  roadmap already cites: `src/statistical_bootstrap.py` resamples row indices while its
+  own docstring states it resamples peptides, so its intervals are anti-conservative
+  wherever a peptide carries more than one row (**D48**) - which bears on every bound
+  quoted above, including the paired bootstrap under "Deep-learning promotion"; and the default
+  Snakemake target reaches an academic, non-commercial-licensed predictor through
+  `rule standardize_predictor_outputs`, which is a licensing defect in the default path of
+  an MIT-licensed project. That document restates no measured figure by design, so cite
+  `docs/claims_register.md` or the tracked ledgers for numbers, not it.
 
 ## How to help
 

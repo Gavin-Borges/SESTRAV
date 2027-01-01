@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
+import sys
 import textwrap
 
 import pytest
@@ -730,3 +732,209 @@ def test_package_names_compare_in_pep503_form(tmp_path):
     in_scope, out_of_scope = filter_in_scope(findings, parse_lockfile_packages(lock))
     assert [f.package for f in in_scope] == ["zope-interface"]
     assert out_of_scope == []
+
+
+# ---------------------------------------------------------------------------
+# The three scoping rules, judged by the gate's exit code (2026-12-31)
+# ---------------------------------------------------------------------------
+#
+# environments/accepted_advisories.toml is the only thing that can silence this gate, and
+# its header says an entry covers one (id, package, lock) triple and nothing wider. Some
+# tests above check one field of that at a time. These take the three fields together, on
+# synthetic files, and judge by the exit code.
+#
+# A refusal proves scoping only if the gate would otherwise have accepted, so each test
+# also shows an acceptance working, except the near-miss list, whose control is the exact
+# triple. Every run checks the in-scope count where it can, because a finding on a package
+# the lock does not pin exits 0 as well, without having been suppressed.
+
+CI_LOCK = "environments/requirements-ci.txt"
+SCOPED_ID = "CVE-2099-0001"
+
+
+def _scoped_entry(
+    advisory_id: str = SCOPED_ID, package: str = "alpha", lock: str | None = CI_LOCK
+) -> str:
+    """One [[accepted]] table. ``lock=None`` leaves the field out."""
+    entry = (
+        f'[[accepted]]\nid = "{advisory_id}"\npackage = "{package}"\n'
+        'reason = "r"\nregister_entry = "REG"\n'
+    )
+    return entry if lock is None else entry + f'lock = "{lock}"\n'
+
+
+def _scope_args(
+    tmp_path,
+    entries: list[str],
+    judged: str = CI_LOCK,
+    packages: tuple[str, ...] = ("alpha",),
+    ids: tuple[str, ...] = (SCOPED_ID,),
+) -> list[str]:
+    """Arguments judging, as the lock ``judged``, a report of every id on every package.
+
+    The synthetic lock pins all of ``packages``, so no finding can escape as out of scope.
+    """
+    report = tmp_path / "report.json"
+    vulns = [{"id": advisory_id, "fix_versions": []} for advisory_id in ids]
+    report.write_text(
+        _report([{"name": name, "version": "1.0.0", "vulns": vulns} for name in packages]),
+        encoding="utf-8",
+    )
+    accept = tmp_path / "accepted.toml"
+    accept.write_text("\n".join(entries), encoding="utf-8")
+    return [
+        str(report), "--accept", str(accept),
+        "--lockfile", str(_write_lockfile(tmp_path, *packages)),
+        "--register", str(_write_register(tmp_path, "REG")), "--lock-id", judged,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("entry_lock", "judged"),
+    [(CI_LOCK, CI_LOCK), (None, DEFAULT_LOCKFILE), (DEFAULT_LOCKFILE, DEFAULT_LOCKFILE)],
+    ids=["named-lock", "omitted-means-production", "production-by-name"],
+)
+def test_scope_an_exact_triple_suppresses(tmp_path, capsys, entry_lock, judged):
+    assert main(_scope_args(tmp_path, [_scoped_entry(lock=entry_lock)], judged)) == 0
+    assert "in-scope: 1; accepted: 1" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("wrong", "judged"),
+    [
+        ({"package": "beta"}, CI_LOCK),
+        ({"lock": SEMGREP_LOCK}, CI_LOCK),
+        ({"lock": None}, CI_LOCK),
+        ({"lock": CI_LOCK}, DEFAULT_LOCKFILE),
+        ({"advisory_id": "CVE-2099-0002"}, CI_LOCK),
+    ],
+    ids=[
+        "different-package",
+        "different-named-lock",
+        "omitted-lock-against-a-named-lock",
+        "named-lock-against-production",
+        "different-id",
+    ],
+)
+def test_scope_one_wrong_field_leaves_the_finding_unaccepted(tmp_path, capsys, wrong, judged):
+    right = {"lock": judged}
+    assert main(_scope_args(tmp_path, [_scoped_entry(**(right | wrong))], judged)) == 1
+    out = capsys.readouterr().out
+    assert "in-scope: 1; accepted: 0" in out
+    assert f"::error::{SCOPED_ID} affects alpha==1.0.0" in out
+    assert f"is not accepted for {judged} in" in out
+
+    assert main(_scope_args(tmp_path, [_scoped_entry(**right)], judged)) == 0
+    assert "in-scope: 1; accepted: 1" in capsys.readouterr().out
+
+
+def test_scope_one_id_through_two_packages_needs_an_entry_for_each(tmp_path, capsys):
+    both = ("alpha", "beta")
+    alpha, beta = _scoped_entry(package="alpha"), _scoped_entry(package="beta")
+    assert main(_scope_args(tmp_path, [alpha], packages=both)) == 1
+    out = capsys.readouterr().out
+    assert "in-scope: 2; accepted: 1" in out
+    assert f"::error::{SCOPED_ID} affects beta==1.0.0" in out
+    assert f"::error::{SCOPED_ID} affects alpha" not in out
+
+    assert main(_scope_args(tmp_path, [alpha, beta], packages=both)) == 0
+    assert "in-scope: 2; accepted: 2" in capsys.readouterr().out
+
+
+def test_scope_an_id_and_a_package_from_separate_entries_do_not_combine(tmp_path, capsys):
+    """The id is accepted for alpha, and beta has an entry, but not the id for beta."""
+    entries = [_scoped_entry(), _scoped_entry(advisory_id="CVE-2099-0002", package="beta")]
+    assert main(_scope_args(tmp_path, entries, packages=("alpha", "beta"))) == 1
+    out = capsys.readouterr().out
+    assert "in-scope: 2; accepted: 1" in out
+    assert f"::error::{SCOPED_ID} affects beta==1.0.0" in out
+
+
+def test_scope_one_package_with_two_ids_needs_an_entry_for_each(tmp_path, capsys):
+    """(id 1, CI) and (id 2, semgrep) on one package: each lock accepts only its own id."""
+    second = "CVE-2099-0002"
+    entries = [_scoped_entry(), _scoped_entry(advisory_id=second, lock=SEMGREP_LOCK)]
+    for judged, accepted, refused in (
+        (CI_LOCK, SCOPED_ID, second),
+        (SEMGREP_LOCK, second, SCOPED_ID),
+    ):
+        assert main(_scope_args(tmp_path, entries, judged, ids=(SCOPED_ID, second))) == 1
+        out = capsys.readouterr().out
+        assert "in-scope: 2; accepted: 1" in out
+        assert f"::error::{refused} affects alpha==1.0.0" in out
+        assert f"::error::{accepted} affects" not in out
+
+
+@pytest.mark.parametrize(
+    ("other_field", "other_lock"),
+    [(SEMGREP_LOCK, SEMGREP_LOCK), (None, DEFAULT_LOCKFILE)],
+    ids=["two-named-locks", "named-and-omitted"],
+)
+def test_scope_a_package_and_a_lock_from_separate_entries_do_not_combine(
+    tmp_path, capsys, other_field, other_lock
+):
+    """(alpha, CI) and (beta, other) share fields with (beta, CI); neither covers it."""
+    entries = [
+        _scoped_entry(package="alpha", lock=CI_LOCK),
+        _scoped_entry(package="beta", lock=other_field),
+        _scoped_entry(package="gamma", lock=other_field),  # matches nothing in the report
+    ]
+    for judged, accepted, refused in (
+        (CI_LOCK, "alpha", "beta"),
+        (other_lock, "beta", "alpha"),
+    ):
+        assert main(_scope_args(tmp_path, entries, judged, ("alpha", "beta"))) == 1
+        out = capsys.readouterr().out
+        assert "in-scope: 2; accepted: 1" in out
+        assert f"::error::{SCOPED_ID} affects {refused}==1.0.0" in out
+        assert f"::error::{SCOPED_ID} affects {accepted}" not in out
+        # The other lock's entry is out of this run altogether, not stale in it.
+        assert (f"for gamma ({judged}) no longer appears" in out) == (judged == other_lock)
+        assert out.count("no longer appears in the audit") == (judged == other_lock)
+
+
+@pytest.mark.parametrize(
+    "near_miss",
+    [
+        {"lock": "*"},
+        {"lock": "environments/*"},
+        {"lock": "environments/"},
+        {"lock": "requirements-ci.txt"},
+        {"lock": "environments/requirements-ci"},
+        {"lock": "environments/requirements-ci.txt.bak"},
+        {"lock": "environments/requirements-ci-render.txt"},
+        {"package": "*"},
+        {"package": "alph"},
+        {"package": "alpha-extra"},
+        {"package": "pha"},
+        {"package": "my-alpha"},
+        {"lock": "sub/environments/requirements-ci.txt"},
+        {"lock": "../environments/requirements-ci.txt"},
+        {"advisory_id": "*"},
+        {"advisory_id": SCOPED_ID[:-1]},
+        {"advisory_id": SCOPED_ID + "0"},
+    ],
+    ids=lambda fields: "-".join(f"{name}={value}" for name, value in fields.items()),
+)
+def test_scope_fields_match_whole_never_by_pattern_or_prefix(tmp_path, capsys, near_miss):
+    assert main(_scope_args(tmp_path, [_scoped_entry(**near_miss)])) == 1
+    assert "in-scope: 1; accepted: 0" in capsys.readouterr().out
+
+
+def test_scope_the_verdict_is_the_process_exit_code(tmp_path):
+    """Run as a script: a verdict main() returns but the process does not exit with is no gate."""
+
+    def gate(entry: str) -> int:
+        script = REPO_ROOT / "tools" / "check_lockfile_advisories.py"
+        run = subprocess.run(
+            [sys.executable, str(script), *_scope_args(tmp_path, [entry])],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        # An uncaught exception exits 1 too, so a crash must not read as a refusal.
+        assert "Traceback" not in run.stderr, run.stderr
+        return run.returncode
+
+    assert gate(_scoped_entry()) == 0
+    assert gate(_scoped_entry(package="beta")) == 1
