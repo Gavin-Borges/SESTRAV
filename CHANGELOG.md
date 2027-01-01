@@ -16,6 +16,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > `## [2.1.0] - 2026-08-07` and folded back here on 2026-08-10, and merging across it would
 > relabel which batch an entry belonged to. Entries inside a block are not in date order.
 
+### Added
+- **Failure-case tests now pin the advisory gate's scope, the advisory watch's
+  acknowledgements and the proteome record guard.** An entry in
+  `environments/accepted_advisories.toml` covers one (id, package, lock) triple and nothing
+  wider. `tests/test_check_lockfile_advisories.py` now takes the three fields together and
+  judges by the exit code of `tools/check_lockfile_advisories.py`: the exact triple is
+  accepted, and one wrong field, fields taken from separate entries, and wildcard, prefix
+  and suffix near misses are each refused. `tests/test_triage_watch_report.py` judges
+  `tools/triage_watch_report.py` the same way: an acknowledgement that matches no row fails
+  its own job and not the other one, and an `IN_RANGE` row is refused however exactly it is
+  named. `tests/test_fetch_viral_proteomes.py` is new and runs the guard in
+  `scripts/fetch_viral_proteomes.py` on synthetic records, without network access: each of
+  the four axes wrong alone and in every combination, a record with no `GN=` field, and
+  responses that are not FASTA. None of the three guards changes here.
+- **`docs/proposals/2026_expansion_candidate_audit.md`** - records verdicts on a proposed
+  portfolio of dry-lab expansions, assessed against the tree on 2026-12-31. Nothing in it
+  is scheduled, approved or promoted. As audited on that date it lists five blocking
+  prerequisites ahead of the portfolio, none of them a feature, and it restates no measured
+  figure. `ROADMAP.md` gains one entry recording the audit.
+
+### Disclosed, not fixed
+- **Three bootstrap paths resample rows rather than peptide groups, so the intervals and
+  p-values they produce are too narrow wherever a peptide carries more than one row.**
+  `bootstrap_metric` in `scripts/evaluate_per_virus.py`, `_bootstrap_resample_indices` in
+  `src/statistical_bootstrap.py` and `_paired_bootstrap` in
+  `scripts/compute_binding_only_comparison.py` each draw row positions with replacement and
+  none groups by peptide, while the second module's own docstrings say it resamples peptide
+  indices. Measured on the tracked out-of-fold artifacts: 35,555 rows carry 16,344 distinct
+  peptides, 6,841 peptides hold more than one row and account for 73.3% of them, and within
+  such a peptide every row carries the same score in both feature modes, so the paired
+  per-row delta has an intraclass correlation of 1.0000. Point estimates are unaffected,
+  `scripts/compute_tier_a_paired_bootstrap.py` is unaffected because its partition holds one
+  row per peptide, and nothing is regenerated or withdrawn here. Recorded as
+  `docs/claims_register.md` D48, which also carries the per-virus widening estimates, the two
+  viruses whose rows are already one per peptide, and the four that publish no per-virus
+  interval at all because they carry no positives. The code fix and the artifact
+  regeneration are open.
+
 ### Fixed
 - **The proteome fetcher now verifies what came back, not just what was asked for.**
   `scripts/fetch_viral_proteomes.py` built its provenance sidecar from the loop variables,

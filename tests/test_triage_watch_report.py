@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -127,3 +130,92 @@ def test_the_committed_file_passes_each_job_that_reports_only_its_rows(watch):
     for (ghsa, package, _), why in entries.items():
         assert ghsa.startswith("GHSA-") and len(why) > 40
         assert ("/" in package) == (watch == "actions"), package
+
+
+# --- main(), whose exit code turns the packages or actions job red -----------------
+#
+# Two rules are judged here on files: an entry matching no row fails its job, and an
+# IN_RANGE row is refused. Both belong to this tool and its acknowledgement file, not to
+# tools/check_lockfile_advisories.py: that gate prints a notice for an acceptance matching
+# nothing and passes, and the pip-audit reports it reads carry no IN_RANGE status.
+
+ACTIONS_ACK = ACK.replace('"packages"', '"actions"').replace('"gitpython"', '"owner/repo"')
+
+
+def _main(tmp_path: Path, capsys, watch: str, rows, ack: str) -> tuple[int, str]:
+    report, ack_path = tmp_path / "report.json", tmp_path / "ack.toml"
+    exit_code = 1 if any(row["finding"] for row in rows) else 0
+    report.write_text(json.dumps({"exit_code": exit_code, "rows": rows}), encoding="utf-8")
+    ack_path.write_text(ack, encoding="utf-8")
+    code = triage.main([str(report), "--watch", watch, "--ack", str(ack_path)])
+    return code, capsys.readouterr().out
+
+
+def test_main_an_entry_matching_nothing_fails_its_own_job_and_only_that_one(tmp_path, capsys):
+    both = ACK + ACTIONS_ACK
+    action = _row(package="owner/repo")
+    # Control: with every row present, one file passes both jobs.
+    assert _main(tmp_path, capsys, "packages", [_row()], both)[0] == 0
+    assert _main(tmp_path, capsys, "actions", [action], both)[0] == 0
+
+    # The actions row has gone. Its job fails and names the entry ...
+    code, out = _main(tmp_path, capsys, "actions", [], both)
+    assert code == 2
+    assert "owner/repo==3.2.1 is not in this report" in out
+    assert "gitpython" not in out, "an entry for the other job is not stale in this one"
+    # ... and a row of another package with the same advisory id does not stand in for it.
+    code, out = _main(tmp_path, capsys, "actions", [_row(package="owner/other")], both)
+    assert code == 2
+    assert "owner/repo==3.2.1 is not in this report" in out
+
+    # One of two rows has gone and the other still matches, same package and version.
+    two = ACK + ACK.replace("GHSA-3f7w-8rr8-f37f", "GHSA-539m-9xh6-q6rr")
+    code, out = _main(tmp_path, capsys, "packages", [_row()], two)
+    assert code == 2
+    assert "GHSA-539M-9XH6-Q6RR gitpython==3.2.1 is not in this report" in out
+
+    # A row that has become FIXED is no longer a finding, so its entry is stale too.
+    fixed = [_row(status="FIXED", finding=False)]
+    code, out = _main(tmp_path, capsys, "packages", fixed, ACK)
+    assert code == 2
+    assert "gitpython==3.2.1 is not in this report" in out and "did not certify" not in out
+
+
+def test_main_the_verdict_is_the_process_exit_code(tmp_path):
+    script = Path(triage.REPO_ROOT) / "tools" / "triage_watch_report.py"
+    report, ack = tmp_path / "report.json", tmp_path / "ack.toml"
+    ack.write_text(ACK, encoding="utf-8")
+    for rows, want in (([_row()], 0), ([], 2), ([_row(status="IN_RANGE")], 2)):
+        report.write_text(json.dumps({"exit_code": len(rows), "rows": rows}), encoding="utf-8")
+        run = subprocess.run(
+            [sys.executable, str(script), str(report), "--watch", "packages", "--ack", str(ack)],
+            capture_output=True, text=True, check=False,
+        )
+        assert run.returncode == want and "TRIAGE:" in run.stdout, run.stderr
+
+
+def test_main_an_in_range_row_is_refused_however_exactly_it_is_named(tmp_path, capsys):
+    # Control: the same row, same entry, in a status a person may acknowledge.
+    assert _main(tmp_path, capsys, "packages", [_row()], ACK)[0] == 0
+
+    code, out = _main(tmp_path, capsys, "packages", [_row(status="IN_RANGE")], ACK)
+    assert code == 2
+    assert "GHSA-3F7W-8RR8-F37F gitpython==3.2.1 is IN_RANGE" in out
+    assert "ACK IN_RANGE" not in out and "PASS" not in out
+
+    action = [_row(package="owner/repo", status="IN_RANGE")]
+    code, out = _main(tmp_path, capsys, "actions", action, ACTIONS_ACK)
+    assert code == 2 and "owner/repo==3.2.1 is IN_RANGE" in out
+
+    # A properly acknowledged neighbour does not carry it through.
+    beside = ACK + ACK.replace('"gitpython"', '"pillow"')
+    rows = [_row(), _row(package="pillow", status="IN_RANGE")]
+    code, out = _main(tmp_path, capsys, "packages", rows, beside)
+    assert code == 2
+    assert "pillow==3.2.1 is IN_RANGE" in out and "gitpython==3.2.1 is IN_RANGE" not in out
+
+    # Left out of the file it is an ordinary new finding, so silence is no way past either.
+    rows = [_row(status="IN_RANGE")]
+    code, out = _main(tmp_path, capsys, "packages", rows, "acknowledged = []\n")
+    assert code == 1
+    assert "::error::NEW IN_RANGE" in out
