@@ -21,7 +21,7 @@
 > same-pathogen discrimination metric is the peptide-grouped per-virus within-CV table
 > (mean AUC-ROC **0.658**; `results/per_virus_eval_v5_mode31.csv`).
 > Model: `models/rf_31feature_integrated.joblib` (retrained)
-> OOF predictions: `models/rf_oof_predictions.csv`, `models/rf_oof_predictions_mode31.csv`
+> OOF predictions, peptide-grouped and the frames the figures below are computed from: `models/v5/rf_oof_predictions_mode31.csv` and its byte-identical sibling `models/v5/rf_oof_predictions.csv`. **The legacy `models/rf_oof_predictions.csv` and `models/rf_oof_predictions_mode31.csv` (byte-identical to each other) are NOT peptide-grouped** - peptides span fold boundaries in both. They predate the 2026-08-10 re-baseline, which regenerated only the `models/v5/` copies, and are retained because `src/prepare_external_validation_inputs.py` reads `models/rf_oof_predictions.csv` and no other OOF frame.
 
 | Evaluation context | AUC-PR | AUC-ROC | Notes |
 |---|---|---|---|

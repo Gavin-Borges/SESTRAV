@@ -34,7 +34,7 @@ This document catalogs the current datasets, schemas, and evidence freezes used 
 *   **Description**: Introduced in the Post-Badge Phase 1 expansion.
 *   **Schema File**: `data/immunogenicity_dataset_v4_schema.json`
 *   **New Columns**:
-    *   `hla_allele`: Crucial for pan-allele prediction.
+    *   `hla_allele`: Per-row HLA restriction. It does NOT make the model pan-allele: no allele-identity column enters a production feature vector, and the column's only production use is cross-validation fold construction, where it is one component of the composite fold key. It backs features in the non-production modes 51 and 166 alone (`docs/claims_register.md` D29).
     *   `source_type`: (Virus, Tumor, Self) to categorize the expanded origin of data.
     *   `database_source`: Provenance tracking (IEDB, VDJdb, UniProt, TSNAdb).
 

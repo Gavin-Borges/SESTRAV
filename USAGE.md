@@ -241,7 +241,7 @@ No arguments required. Prints environment summary and warns on version mismatche
 | `--binding-matrix` | Cond. | Required for every feature mode except 21 |
 | `--folds` | No | CV folds (default: 5) |
 | `--feature-mode` | No | Feature mode override |
-| `--sample-weights` | No | Apply EBV/HPV16 bias-correction weights |
+| `--sample-weights` | No | Apply EBV/HPV16 and 9-mer bias-correction weights. Off by default, and when set it reaches the cross-validation fold fits only: the final refits take no weights, so the serialized models are unweighted either way |
 | `--report` | No | Path to write markdown report |
 | `--model-dir` | Yes | Directory to write trained models and metrics. No default: use a scratch directory such as `models/local`, and pass `models` only when replacing the published artifacts |
 | `--allow-overwrite` | No | Replace training artifacts already present in `--model-dir` (without it the run aborts before training) |

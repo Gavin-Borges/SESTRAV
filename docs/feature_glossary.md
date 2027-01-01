@@ -16,7 +16,37 @@ Positions p4-p8 are the peptide residues that face the T-cell receptor in the pM
 | p7 | C-terminal: length - 3 | zero* | 6 | 7 | 8 |
 | p8 | C-terminal: length - 2 | zero* | 7 | 8 | 9 |
 
-*8-mers: p7 and p8 overlap with p6 or the C-terminal anchor, so they are zero-imputed.
+*8-mers: p7 and p8 are both zero-imputed, but for DIFFERENT reasons. p7 would be
+index 5, which is p6's own index, so it is rejected to avoid double-counting p6;
+overlap is the correct reason for p7. p8 would be index 6, which on an 8-mer is an
+ordinary interior residue: it does not collide with p6 (index 5) and it does not
+reach the C-terminal anchor (index 7). Both of p8's own validity tests pass. p8 is
+excluded only because the test for it in `get_tcr_positions()` (`src/features.py`)
+begins with `p7_valid and`, so an invalid p7 drops p8 with it. The index values in
+the table above are correct and are what the published features were built from;
+the reason previously given here was wrong for p8, because it claimed overlap or
+anchor contamination and neither applies.
+
+**Interior residues that are never read.** p4-p6 are N-terminal-anchored while
+p7-p8 are C-terminal-relative, so the two blocks stop being contiguous once the
+peptide is longer than 9. The same index rules, read per length:
+
+| Length | Indices read (0-based) | Interior indices never read |
+|--------|------------------------|-----------------------------|
+| 8 | 3, 4, 5 | 6 |
+| 9 | 3, 4, 5, 6, 7 | none |
+| 10 | 3, 4, 5, 7, 8 | 6 |
+| 11 | 3, 4, 5, 8, 9 | 6, 7 |
+
+"Interior" means at or after index 3 and below the C-terminal anchor at index
+(length - 1). Indices 0-2 are the N-terminal region and sit outside the p4-p8
+window by design. At every supported length (8 to 11) the C-terminal anchor
+residue goes unread, which keeps anchor identity out of the TCR-contact
+features; the `idx < length - 1` anchor test is applied to p7 and p8 only, so
+this holds because of the supported lengths rather than because every position
+is guarded. The 10-mer and 11-mer gaps are the documented behaviour of this
+position convention, not a defect, and `src/features.py`'s module docstring
+carries the same table.
 
 ### Properties at Each Position
 

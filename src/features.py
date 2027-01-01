@@ -9,14 +9,45 @@ TCR contact position mapping (Chowell et al. 2015, PredIG convention):
   p7 is C-terminal-relative at index (length - 3).
   p8 is C-terminal-relative at index (length - 2).
 
-  For 8-mers:  p4=3, p5=4, p6=5, p7=5 (=p6)→zero, p8=6→zero (both excluded)
+  For 8-mers:  p4=3, p5=4, p6=5, p7=none,          p8=none
   For 9-mers:  p4=3, p5=4, p6=5, p7=6,             p8=7
   For 10-mers: p4=3, p5=4, p6=5, p7=7,             p8=8
   For 11-mers: p4=3, p5=4, p6=5, p7=8,             p8=9
 
-  Positions that overlap with an earlier position (p7 == p6 for 8-mers)
-  or fall at or beyond the C-terminal anchor (index >= length - 1) are
-  zero-imputed to avoid double-counting and anchor contamination.
+  Why p7 and p8 are zero-imputed on an 8-mer. The two positions drop out for
+  DIFFERENT reasons, and an earlier version of this note gave p7's reason for
+  both, which is wrong for p8:
+    p7 would be index 5, which IS p6's index. The `p7_idx > 5` test in
+    get_tcr_positions() rejects it, so p7 is zero-imputed to avoid
+    double-counting p6. Overlap is the correct reason for p7.
+    p8 would be index 6. On an 8-mer, index 6 is an ordinary interior residue:
+    it does NOT collide with p6 (index 5) and it does NOT reach the C-terminal
+    anchor (index 7 = length - 1). Both of p8's own tests, `p8_idx > p7_idx`
+    and `p8_idx < length - 1`, therefore PASS. p8 is excluded solely by the
+    leading `p7_valid and` conjunction in p8_valid: an invalid p7 drops p8
+    with it. Neither overlap nor anchor contamination is the reason for p8.
+  The index values above are correct and are what the published features were
+  built from. Only the explanation was wrong; no feature value changes.
+
+  Interior residues that are never read. p4-p6 are N-terminal-anchored while
+  p7-p8 are C-terminal-relative, so the two blocks stop being contiguous once
+  the peptide is longer than 9. The 0-based indices actually read, and the
+  interior indices left unread, are:
+    8-mer  reads 3, 4, 5        ; leaves index 6 unread
+    9-mer  reads 3, 4, 5, 6, 7  ; leaves nothing unread
+    10-mer reads 3, 4, 5, 7, 8  ; leaves index 6 unread
+    11-mer reads 3, 4, 5, 8, 9  ; leaves indices 6 and 7 unread
+  "Interior" here means at or after index 3 and below the C-terminal anchor at
+  index (length - 1); indices 0-2 are the N-terminal region and sit outside the
+  p4-p8 window by design. At every supported length (8 to 11) the C-terminal
+  anchor residue goes unread, which keeps anchor identity out of the
+  TCR-contact features. Note that this holds because of the lengths, not
+  because of a guard on every position: the `idx < length - 1` anchor test is
+  applied to p7 and p8 only, so at the unsupported lengths 4, 5 and 6 a FIXED
+  position does land on the anchor (p4 on a 4-mer, p5 on a 5-mer, p6 on a
+  6-mer). Callers must enforce the 8-11 range; this function does not.
+  The 10-mer and 11-mer gaps are the documented behaviour of this position
+  convention, not a defect. docs/feature_glossary.md carries the same table.
 
 Feature units and ranges:
   p{4-8}_hydrophobicity : Kyte-Doolittle scale, unitless, range [-4.5, +4.5]
@@ -347,6 +378,17 @@ def compute_sample_weights(
       2. Length balance weight: if 9-mers are 57% of data, up-weight non-9-mers.
       3. Final weight = geometric mean of both correction factors.
 
+    Scope of the two percentages above. Both are illustrative and historical.
+    Neither describes a current corpus, and neither is a figure this function
+    uses. They are the composition of
+    `data/archive/immunogenicity_dataset_v2.csv`, the dataset this repository
+    carried when this function was introduced (commit f360b90), which is now
+    archived and superseded. Do not read either as the v3 or v5 composition:
+    the current training corpus differs on both axes. The code below quotes no
+    percentage at all. It measures the per-virus and 9-mer/non-9-mer
+    frequencies from the DataFrame it is handed and corrects each group toward
+    an equal share, so its behaviour does not depend on these figures.
+
     Args:
         df:            DataFrame with at minimum a virus column.
         virus_col:     Column name for virus label (default 'virus').
@@ -415,12 +457,29 @@ def get_tcr_positions(length):
     p4-p6 are N-terminal-anchored (fixed indices 3, 4, 5).
     p7 and p8 are C-terminal-relative (length-3 and length-2).
 
-    A position is valid when its index:
-      - falls within the peptide (0 <= idx < length),
-      - does not overlap with an earlier fixed position (p7 > p6),
-      - stays below the C-terminal anchor residue (idx < length - 1).
+    The validity tests actually applied below, stated per position because
+    they are not the same test:
+      - p4/p5/p6: the fixed index must exist in the peptide, i.e.
+        length > 3, > 4 and > 5 respectively. There is NO anchor test on
+        these three, so below the supported 8-11 range a fixed position can
+        land on the C-terminal anchor (p4 on a 4-mer, p5 on a 5-mer, p6 on a
+        6-mer). At lengths 8 to 11 it cannot.
+      - p7: `p7_idx > 5` (must not land on p6 or earlier) AND
+        `p7_idx < length - 1` (must stay below the C-terminal anchor).
+      - p8: `p7_valid` AND `p8_idx > p7_idx` AND `p8_idx < length - 1`.
+        Note the leading `p7_valid`: p8 is NOT evaluated independently, so an
+        invalid p7 drops p8 even when p8's own two tests pass. That is exactly
+        what happens on an 8-mer, where p8_idx is 6 - an interior residue that
+        neither collides with p6 (index 5) nor reaches the C-terminal anchor
+        (index 7). The 8-mer p8 exclusion follows from the p7 gate alone, not
+        from overlap or anchor contamination.
+    Because p4-p6 are fixed and p7-p8 are C-terminal-relative, lengths above 9
+    leave interior residues unread: index 6 for a 10-mer, indices 6 and 7 for
+    an 11-mer. See the module docstring for the full per-length table.
     Invalid positions are returned as (label, None) so callers can
-    zero-impute them.
+    zero-impute them. compute_features_for_dataset() applies the same tests in
+    vectorized form (its own `p7_valid`/`p8_valid`, including the same leading
+    conjunction).
     """
     fixed = [
         ("p4", 3 if length > 3 else None),
