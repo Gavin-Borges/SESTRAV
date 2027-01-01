@@ -1233,7 +1233,14 @@ with no available vendor patch. Each consciously-deferred advisory is logged her
     entry with no `lock` field covers `environments/requirements.lock` and is the one the
     fail-closed `tools/check_lockfile_advisories.py` step reads; the other three cover the
     `tools/audit_all_locks.py` step, which has failed the job since 2026-12-30. Nothing is
-    dismissed in the Security tab and no `--ignore-vuln` flag is used.
+    dismissed in the Security tab and no `--ignore-vuln` flag is used. Scorecard's
+    `Vulnerabilities` check reads OSV and reports this advisory as code scanning alert #15,
+    which holds that check at 9 of 10. That alert is left open and no `osv-scanner.toml`
+    ignore entry is created, for the reason above; Scorecard's own remediation text offers
+    that file as the way to silence the finding, so the decision not to use it is recorded
+    here rather than left to be rediscovered. The three fastjsonschema advisories accepted
+    alongside this one do not appear in that alert, because they are repository advisories
+    that the global advisory database and OSV do not carry.
   - **Expiry and re-review trigger:** this acceptance lapses when Pillow publishes a release
     that the advisory's affected range excludes, or at 2027-01-21 (UTC), the end of the
     30-day Medium target from publication, whichever comes first, and does not renew without
