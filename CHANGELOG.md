@@ -55,6 +55,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   regeneration are open.
 
 ### Fixed
+- **Eight false or stale statements in the claims register are annotated with their measured
+  replacements.** The originals are kept visible and marked, per this repository's
+  annotate-do-not-delete convention, and no row changes status, id or count. **Wrong when
+  written, now retracted:** ES1 reported EBV AUC-ROC rising to 0.656 and PASSING the
+  Amendment 6 threshold, against a measured 0.711 all-negatives and 0.556 decoy-free, which
+  is the column the gate has read since #538, so the verdict is FAIL; ES1 also attributed a
+  limitation to D3, which is the GNN promotion-gate row in Section 1 and contains no
+  occurrence of "allele", where the statement it rests on is BA4 in Section 3. D48 put the
+  resample-with-replacement class at eight tracked non-test modules "re-verified by file";
+  it is ten, re-derived here module by module and enumerated, the unassessed remainder is
+  seven rather than five, and no re-verification had happened. D48's Limitation column
+  separately estimated the interval widening with sqrt(rows / distinct peptides), the
+  EQUAL-cluster design effect, on clusters running 1 to 22 rows at a coefficient of
+  variation of 0.7665; measured by peptide-cluster bootstrap against a row bootstrap, 30,000
+  draws per arm and three replications, the pooled widening is 1.6195 +/- 0.0035 on AUC-ROC
+  and 1.5775 +/- 0.0034 on AUC-PR, between sqrt(n/G) = 1.4749 and the unequal-cluster
+  reference 1.8584, so every factor in that column is a lower bound biased low in a known
+  direction and not a neutral estimate. D24 called one function the single source of the ECE
+  definition where three independent implementations exist, which is the measured cause of
+  the HIV-1 ECE disagreement between two tracked artifacts: a half-open against a closed
+  final bin, HIV-1 being the only virus of sixteen with rows at a score of exactly 1.0.
+  **True when written, overtaken since:** D37's "no implementation hit of any kind" for
+  conformal prediction, superseded two days later by D40 and disclosed until now only in
+  that row's Limitation column; D20's "no tracked artifact is repaired", overtaken by
+  `215e207`, whose mode-10 out-of-fold export carries the post-fix protein mapping and is
+  the eighth file in a sweep that enumerated seven; D30's "still none of these are
+  corrected", of which #899 corrected two of five; D29's "what they lack is a
+  provenance-generating script", overtaken about six hours later the same day by `30f75a6`.
+  **Narrowed by measurement:** D48 left open whether any reported comparison changes its
+  sign or its exclusion of zero; under a peptide-cluster bootstrap of 50,000 draws per
+  partition all three published partitions of
+  `results/binding_only_comparison_mode31_vs_mode10.csv` keep both, 0 of 50,000 draws
+  falling on the far side of zero in any of six cases, while
+  `results/per_virus_eval_v5_mode31.csv` was not recomputed and stays open. Nothing is
+  regenerated. **Re-anchored:** the two model-card line pointers in D16's Limitation column,
+  which #899 left one line short, now cite quoted content instead of a number, which lowers
+  this file's exempt-ledger citation count rather than holding it at the ceiling.
 - **The proteome fetcher now verifies what came back, not just what was asked for.**
   `scripts/fetch_viral_proteomes.py` built its provenance sidecar from the loop variables,
   so a wrong accession produced a sidecar that looked healthy, and nothing compared a
