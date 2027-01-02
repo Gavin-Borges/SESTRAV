@@ -40,9 +40,10 @@ rewrite the published artifacts under models/.
 
 import os
 import argparse
+from types import ModuleType
+
 import numpy as np
 import pandas as pd
-import torch
 
 from src.artifact_guard import guard_planned_paths
 from src.artifact_integrity import MODEL_CHECKSUM_MANIFEST, update_checksum_manifest
@@ -53,16 +54,86 @@ from src.features import (
 )
 from src.evaluate_metrics import summarize_fold_metrics
 from src.iedb_data_loader import GOLD_STANDARD_EPITOPES
-from src.train_classifier import _filter_quarantined
-from src.model import (
-    set_seeds,
-    get_device,
-    compute_pos_weight,
-    run_cv,
-    train_final_model,
-    ARCH_CONFIGS,
-    N_FOLDS,
-)
+
+
+def _torch_module() -> ModuleType:
+    """Return the torch module, importing torch at the point of use.
+
+    Deferred rather than imported at module scope so that importing this module
+    does not require torch to be installed. This module is not only the ANN
+    trainer: it is also the home of planned_ann_artifact_paths, _ann_model_stem
+    and _guard_output_dir, which the artifact-overwrite guards and their tests
+    reach without fitting anything, and src/bias_skew_finalization.py imports
+    train_ann from it at module scope. A module-scope ``import torch``
+    therefore made all of that unreachable wherever the package is absent:
+    measured 2027-01-01 on an environment without torch, 2 of pytest's 41
+    collection errors traced to that one import, both of them arriving through
+    src/bias_skew_finalization.py, and because pytest aborts the session on a
+    collection error ("Interrupted: 41 errors during collection") nothing in
+    the suite ran at all.
+
+    This does NOT make torch optional to training. It stays a declared core
+    dependency (``torch>=2.13.0,!=2.14.*`` in pyproject.toml) because every
+    network this module fits and serializes is a PyTorch MLP, and the only
+    caller of this function is on the training path: a run that reaches it
+    without the package is refused here, by name and with the install route,
+    instead of dying at import time before argparse has validated a single
+    argument.
+    """
+    try:
+        import torch
+    except ImportError as exc:
+        raise ImportError(
+            "torch is required to serialize the trained SESTRAV ANN and is not "
+            "installed. It is a declared core dependency "
+            "(torch>=2.13.0,!=2.14.* in pyproject.toml, pinned to 2.13.0 in "
+            "requirements.txt); install it with: pip install --no-deps "
+            "--require-hashes -r requirements.txt. Refusing to continue with a "
+            "stand-in, since a checkpoint this module did not actually write "
+            "would be indistinguishable downstream from a trained one. The "
+            "rest of this module (planned_ann_artifact_paths, _ann_model_stem, "
+            "_guard_output_dir) needs no torch and is unaffected."
+        ) from exc
+    return torch
+
+
+def _model_module() -> ModuleType:
+    """Return the src.model module, importing it at the point of use.
+
+    Deferred for the same reason as _torch_module and measured in the same run:
+    src.model is where the MLP, its CV loop and its device selection live, and
+    it imports torch at module scope, so a module-scope ``from src.model
+    import ...`` here kept this module unimportable without torch even after
+    the direct ``import torch`` above was deferred. The src.model symbols are
+    reached through the returned module rather than rebound at module scope so
+    that the deferral cannot be half-reverted.
+
+    N_FOLDS was this module's only module-scope USE of a src.model symbol, as
+    the literal default of run_architecture_search's n_folds parameter, which
+    is evaluated when the function is defined. That default is now None and
+    resolves to the same N_FOLDS on every call that omits it.
+
+    Like _torch_module this does NOT make torch optional to training: both
+    callers are on the training path, and a run that reaches either without the
+    package is refused by name rather than dying at import time.
+    """
+    try:
+        import src.model as model
+    except ImportError as exc:
+        raise ImportError(
+            "src.model (the SESTRAV PyTorch MLP, its cross-validation loop and "
+            f"its device selection) could not be imported: {exc}. It imports "
+            "torch, a declared core dependency "
+            "(torch>=2.13.0,!=2.14.* in pyproject.toml, pinned to 2.13.0 in "
+            "requirements.txt); install it with: pip install --no-deps "
+            "--require-hashes -r requirements.txt. Refusing to continue with a "
+            "stand-in architecture or a fabricated fold metric, since either "
+            "would silently corrupt the benchmark this module exists to "
+            "report. The rest of this module (planned_ann_artifact_paths, "
+            "_ann_model_stem, _guard_output_dir) needs neither and is "
+            "unaffected."
+        ) from exc
+    return model
 
 
 def _prepare_features_21(df):
@@ -87,7 +158,7 @@ def _parse_architecture(arch_string):
 
 
 def run_architecture_search(
-    X, y, strat_key, pos_weight, configs=None, n_folds=N_FOLDS, device=None
+    X, y, strat_key, pos_weight, configs=None, n_folds=None, device=None
 ):
     """Evaluate multiple architectures via k-fold CV.
 
@@ -97,23 +168,30 @@ def run_architecture_search(
         strat_key:  stratification keys.
         pos_weight: class imbalance weight.
         configs:    list of architecture config dicts (default: ARCH_CONFIGS).
-        n_folds:    CV folds.
+        n_folds:    CV folds (default: None, resolved to src.model.N_FOLDS).
         device:     torch.device.
 
     Returns:
         pd.DataFrame of results sorted by AUC-PR, and the best config dict.
     """
+    # Resolved here rather than at module scope (see _model_module), and before
+    # the defaults below because every one of them comes from src.model.
+    model_api = _model_module()
     if configs is None:
-        configs = ARCH_CONFIGS
+        configs = model_api.ARCH_CONFIGS
+    if n_folds is None:
+        n_folds = model_api.N_FOLDS
     if device is None:
-        device = get_device()
+        device = model_api.get_device()
 
     results = []
     for config in configs:
         name = config.get("name", str(config["hidden"]))
         print(f"\n  {name}...", end="", flush=True)
 
-        fold_metrics = run_cv(X, y, strat_key, config, pos_weight, n_folds=n_folds, device=device)
+        fold_metrics = model_api.run_cv(
+            X, y, strat_key, config, pos_weight, n_folds=n_folds, device=device
+        )
         avg, std = summarize_fold_metrics(fold_metrics)
 
         print(f" AUC-PR={avg['auc_pr']:.4f} +/- {std['auc_pr']:.4f}")
@@ -207,13 +285,29 @@ def train_ann(
         allow_overwrite:     Replace existing artifacts in model_dir instead of
                              aborting before any training work is done.
     """
-    set_seeds(random_state)
     _guard_output_dir(model_dir, feature_mode, search, allow_overwrite)
+
+    # Resolved here rather than at module scope (see _model_module) and
+    # deliberately at this point in the function: the artifact-overwrite guard
+    # above keeps raising its own FileExistsError first, so a run without the
+    # package is refused before model_dir is created and before any artifact is
+    # written. set_seeds needs torch and so moved below that guard with it; the
+    # guard consumes no randomness, and nothing else sits between the two, so
+    # the seeding a run actually performs is unchanged.
+    model_api = _model_module()
+    model_api.set_seeds(random_state)
+
     os.makedirs(model_dir, exist_ok=True)
-    device = get_device()
+    device = model_api.get_device()
     print(f"Device: {device}")
 
     # --- Load data ---
+    # Imported at the point of use, matching the deferred import in
+    # _prepare_features_30 above: src/train_classifier.py imports xgboost at
+    # module scope, so a module-scope import here would have traded one absent
+    # heavy dependency for another and left this module uncollectable anyway.
+    from src.train_classifier import _filter_quarantined
+
     df = pd.read_csv(data_path)
     df = _filter_quarantined(df)
     print(f"Loaded {len(df)} records from {data_path}")
@@ -241,7 +335,7 @@ def train_ann(
     print(f"Features: {X.shape[1]} ({mode_label})")
     print(f"Class balance: {np.mean(y):.2%} positive, {1 - np.mean(y):.2%} negative")
 
-    pos_weight = compute_pos_weight(y)
+    pos_weight = model_api.compute_pos_weight(y)
     virus = (
         train_pool["virus"].values if "virus" in train_pool.columns else np.zeros(len(train_pool))
     )
@@ -250,7 +344,7 @@ def train_ann(
     # --- Architecture search or single-architecture CV ---
     if search:
         print(f"\n{'=' * 60}")
-        print(f"Architecture Search: {len(ARCH_CONFIGS)} configs x {n_cv_folds}-fold CV")
+        print(f"Architecture Search: {len(model_api.ARCH_CONFIGS)} configs x {n_cv_folds}-fold CV")
         print(f"{'=' * 60}")
 
         search_df, best_config = run_architecture_search(
@@ -291,7 +385,9 @@ def train_ann(
     )
     print(f"{'=' * 60}")
 
-    fold_metrics = run_cv(X, y, strat_key, config, pos_weight, n_folds=n_cv_folds, device=device)
+    fold_metrics = model_api.run_cv(
+        X, y, strat_key, config, pos_weight, n_folds=n_cv_folds, device=device
+    )
 
     # Print fold results
     for i, m in enumerate(fold_metrics, 1):
@@ -326,7 +422,7 @@ def train_ann(
     print(f"{'=' * 60}")
 
     half = len(X) // 5
-    final_model, final_scaler = train_final_model(
+    final_model, final_scaler = model_api.train_final_model(
         X,
         y,
         X[:half],
@@ -340,11 +436,17 @@ def train_ann(
     model_stem = _ann_model_stem(feature_mode)
 
     model_path = os.path.join(model_dir, f"{model_stem}.pt")
-    torch.save(
+    # Resolved here rather than at module scope (see _torch_module), and bound
+    # under a name of its own so that a re-added bare `torch` anywhere in this
+    # module stays visible to tests/test_ann_benchmark_torch_import_guard.py.
+    # This is the only place that reaches torch by name; every torch call
+    # before it went through src.model.
+    torch_mod = _torch_module()
+    torch_mod.save(
         {
             "model_state_dict": final_model.state_dict(),
-            "scaler_mean": torch.tensor(final_scaler.mean_),
-            "scaler_scale": torch.tensor(final_scaler.scale_),
+            "scaler_mean": torch_mod.tensor(final_scaler.mean_),
+            "scaler_scale": torch_mod.tensor(final_scaler.scale_),
             "n_features": X.shape[1],
             "architecture": {
                 "hidden": config["hidden"],
